@@ -15,8 +15,11 @@ umbral y límites por modelo.
 - **Alertas de umbral** (`notifications:show`): notificación nativa al cruzar `warnPercent` (70%)
   y `criticalPercent` (90%); se rearman al bajar del umbral, no spamean.
 - **Panel lateral "NaN Usage"**: créditos del periodo (usados/quedan, periodo, congelado), totales
-  de ventana (tokens, peticiones, créditos), tabla por modelo ordenada por créditos y estado de los
-  **límites por modelo** que la API reporta (`credits.model_limits`).
+  de ventana (tokens, peticiones, créditos), tabla por modelo ordenada por créditos, estado de los
+  **límites por modelo** que la API reporta (`credits.model_limits`) e **histórico diario** (últimos
+  14 días) con barras nativas `Progress`.
+- **Clave en el secret store de Orca** (`secrets:own`): input `password` en el panel para guardar la
+  API key cifrada; orden de búsqueda: secret store → `NAN_API_KEY` → `providers.json`.
 - **Comando** `NaN Usage: actualizar créditos` (paleta + item de barra): refresh forzado.
 
 ## Settings (Settings → Plugins → NaN Usage)
@@ -34,12 +37,13 @@ Cambiar cualquier setting re-arra el intervalo y refresca al instante.
 
 1. Orca ≥ **1.4.248** y una cuenta de NaN con API key.
 2. **Settings → Plugins → ⋯ → Add plugin → From a Git URL…**:
-   `https://github.com/svg153/orca-plugin-nan-usage` (elige el tag `v0.2.0`) → Install.
+   `https://github.com/svg153/orca-plugin-nan-usage` (elige el tag `v0.3.0`) → Install.
 3. Revisa el acceso que pide (worker Node con tu acceso de usuario + storage + settings +
-   notificaciones) y apruébalo.
-4. **Clave de API**, en este orden:
-   1. `process.env.NAN_API_KEY` (variable de entorno del proceso de Orca).
-   2. Fallback: `providers[].apiKey` con `name === "nan"` en `~/.copilot/providers.json`
+   notificaciones + secrets) y apruébalo.
+4. **Clave de API**, en este orden de preferencia:
+   1. Secret store del plugin (`secrets:own`) — guárdala desde el panel (input `password`).
+   2. `process.env.NAN_API_KEY` (variable de entorno del proceso de Orca).
+   3. Fallback: `providers[].apiKey` con `name === "nan"` en `~/.copilot/providers.json`
       (BYOK de Copilot CLI; `providers` es un array, no un map).
 5. El item de la barra aparece en cuanto el worker refresca (inmediato al activar).
 
@@ -47,8 +51,8 @@ Cambiar cualquier setting re-arra el intervalo y refresca al instante.
 
 - El perfil `trusted-worker` ejecuta Node.js **con el acceso de tu usuario**: aprueba el plugin
   solo si confías en este repo y en sus releases (el mismo modelo que cualquier plugin con worker).
-- **La clave no se guarda en el plugin**: se lee en runtime de tu entorno o de tu
-  `providers.json`; ni el código ni el storage contienen secretos.
+- **La clave no vive en el código ni en el storage del plugin**: se lee en runtime del secret store
+  de Orca (cifrado, ámbito del plugin), de tu entorno o de tu `providers.json`.
 - La forma de `/v1/usage` puede cambiar (nan no la versiona públicamente); si algo se rompe,
   revisa [nan.builders/docs/api](https://nan.builders/docs/api#tag/usage).
 
@@ -66,13 +70,21 @@ orca plugin shot local.nan-usage --status-bar        # barra (la ventana oculta 
                                                      # no reflejar statusBar.update en vivo)
 ```
 
+Gotchas del frame del panel (aprendidos a golpes):
+
+- Los átomos se leen con `read()` dentro del render; pasar el átomo crudo como child da
+  `Object is not a valid child`.
+- El panel es sandboxed: no puede importar `node:*` de `worker.ts` (de ahí `src/format.ts`).
+- `mockHost` rechaza payloads con campos `undefined` (`invalid_params`): construye los objetos
+  condicionalmente.
+
 ## Estructura
 
 | Fichero | Rol |
 |---|---|
 | `orca-plugin.json` | manifiesto v2 (trusted-worker, statusBarItems, command, panel, settings) |
-| `src/protocol.ts` | contrato panel↔worker: `usage.get`, `usage.refresh`, evento `usage.changed` |
-| `src/worker.ts` | fetch `/v1/usage`, caché, `statusBar.update`, alertas, settings, handlers |
+| `src/protocol.ts` | contrato panel↔worker: `usage.get`, `usage.refresh`, `key.set`, `key.status`, evento `usage.changed` |
+| `src/worker.ts` | fetch `/v1/usage`, caché, `statusBar.update`, alertas, settings, `resolveKey` (secrets→env→providers.json), handlers |
 | `src/format.ts` | helpers puros (`fmtNum`, `statusText/Tone/Tooltip`, `percentOf`, `toneFor`, `crossingAlerts`) — sin `node:*` para el frame del panel |
 | `src/panel.tsx` | panel components (sin build step) |
 | `src/worker.test.ts`, `src/panel.test.tsx`, `src/panel.check.ts` | tests y check |

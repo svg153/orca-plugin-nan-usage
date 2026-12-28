@@ -36,6 +36,8 @@ export interface NanUsageSnapshot {
     limitCredits: number | null
     limitReached: boolean
   }>
+  /** Créditos por día de la ventana, ascendente (últimos días). */
+  history?: Array<{ date: string; credits: number }>
 }
 
 declare module 'orca' {
@@ -44,6 +46,10 @@ declare module 'orca' {
     'usage.get': { output: NanUsageSnapshot }
     /** Force a fetch from `/v1/usage`, refresh the status bar item and answer. */
     'usage.refresh': { output: NanUsageSnapshot }
+    /** Guarda la API key en el secret store del plugin (`secrets:own`). */
+    'key.set': { input: { value: string }; output: { ok: boolean; source: string } }
+    /** De dónde obtiene el worker la API key ahora mismo. */
+    'key.status': { output: { source: string } }
   }
   interface PluginPanelEvents {
     /** Posted to every open panel whenever the snapshot changes. */

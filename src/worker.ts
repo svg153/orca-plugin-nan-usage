@@ -56,24 +56,30 @@ export async function readSettings(orca: OrcaWorkerApi): Promise<NanUsageSetting
   }
 }
 
-/** La clave: variable de entorno primero; si no, la del provider `nan` de Copilot CLI.
- *  `providers.json` guarda `providers` como array de {name, apiKey} (y también admite map). */
-export async function readApiKey(): Promise<string | null> {
+/** Origen de la API key, en orden de preferencia. */
+export type KeySource = 'secret' | 'env' | 'providers.json' | 'none'
+
+/** La clave, en orden: secret store del plugin → variable de entorno →
+ *  `~/.copilot/providers.json` (BYOK de Copilot CLI; `providers` es un array, no un map). */
+export async function resolveKey(orca: OrcaWorkerApi): Promise<{ key: string | null; source: KeySource }> {
+  const fromSecrets = await orca.secrets.get('apiKey')
+  if (fromSecrets) return { key: fromSecrets, source: 'secret' }
   const fromEnv = process.env.NAN_API_KEY
-  if (fromEnv) return fromEnv
+  if (fromEnv) return { key: fromEnv, source: 'env' }
   try {
     const raw = await readFile(path.join(homedir(), '.copilot', 'providers.json'), 'utf8')
     const parsed = JSON.parse(raw) as {
       providers?: Array<{ name?: string; apiKey?: string }> | Record<string, { apiKey?: string }>
     }
     const providers = parsed.providers
-    if (Array.isArray(providers)) {
-      return providers.find((p) => p?.name === 'nan')?.apiKey ?? null
-    }
-    return providers?.nan?.apiKey ?? null
+    const k = Array.isArray(providers)
+      ? (providers.find((p) => p?.name === 'nan')?.apiKey ?? null)
+      : (providers?.nan?.apiKey ?? null)
+    if (k) return { key: k, source: 'providers.json' }
   } catch {
-    return null
+    // Sin providers.json legible: seguimos sin clave.
   }
+  return { key: null, source: 'none' }
 }
 
 /** Ventana del periodo de créditos: día 1 del mes actual → hoy (UTC). */
@@ -103,6 +109,11 @@ export function mapUsageResponse(data: Record<string, unknown>, fetchedAt: strin
   const rawLimits = Array.isArray(rawCredits.model_limits)
     ? (rawCredits.model_limits as Record<string, unknown>[])
     : []
+  const byDateMap = new Map<string, number>()
+  for (const row of rows) {
+    const date = typeof row.date === 'string' ? row.date.slice(0, 10) : ''
+    if (date) byDateMap.set(date, (byDateMap.get(date) ?? 0) + num(row.credits))
+  }
   const snapshot: NanUsageSnapshot = {
     ok: true,
     fetchedAt,
@@ -137,6 +148,11 @@ export function mapUsageResponse(data: Record<string, unknown>, fetchedAt: strin
       limitReached: Boolean(l.limit_reached),
     }))
   }
+  const history = [...byDateMap.entries()]
+    .map(([date, credits]) => ({ date, credits }))
+    .sort((a, b) => a.date.localeCompare(b.date))
+    .slice(-14)
+  if (history.length > 0) snapshot.history = history
   return snapshot
 }
 
@@ -144,13 +160,13 @@ function isSnapshot(value: unknown): value is NanUsageSnapshot {
   return typeof value === 'object' && value !== null && 'ok' in value && 'fetchedAt' in value
 }
 
-async function fetchSnapshot(baseUrl: string): Promise<NanUsageSnapshot> {
+async function fetchSnapshot(orca: OrcaWorkerApi, baseUrl: string): Promise<NanUsageSnapshot> {
   const fetchedAt = new Date().toISOString()
-  const key = await readApiKey()
+  const { key } = await resolveKey(orca)
   if (!key) {
     return {
       ok: false,
-      error: 'NAN_API_KEY no encontrada (variable de entorno o ~/.copilot/providers.json)',
+      error: 'NAN_API_KEY no encontrada (secret store del plugin, variable de entorno o ~/.copilot/providers.json)',
       fetchedAt,
     }
   }
@@ -242,7 +258,7 @@ async function refresh(
     const cached = await cachedSnapshot(orca, settings.refreshMs)
     if (cached) return cached
   }
-  const snapshot = await fetchSnapshot(settings.baseUrl)
+  const snapshot = await fetchSnapshot(orca, settings.baseUrl)
   orca.log(
     `refresh: ok=${snapshot.ok}${snapshot.credits ? ` credits=${snapshot.credits.used}/${snapshot.credits.allowance}` : ''}${snapshot.error ? ` error=${snapshot.error}` : ''}`,
   )
@@ -279,6 +295,20 @@ export default function activate(orca: OrcaWorkerApi): void {
   })
 
   orca.panels.handle('usage.refresh', async () => refresh(orca, { force: true }))
+
+  orca.panels.handle('key.set', async ({ value }) => {
+    const trimmed = typeof value === 'string' ? value.trim() : ''
+    if (trimmed === '') return { ok: false, source: (await resolveKey(orca)).source }
+    await orca.secrets.set('apiKey', trimmed)
+    orca.log('api key guardada en el secret store (secrets:own)')
+    const { source } = await resolveKey(orca)
+    void refresh(orca, { force: true }).catch((err) =>
+      orca.log(`refresh post-key falló: ${String(err)}`),
+    )
+    return { ok: true, source }
+  })
+
+  orca.panels.handle('key.status', async () => ({ source: (await resolveKey(orca)).source }))
 
   // Refresh inicial (reutiliza caché fresca válida; los errores y la caché vieja se
   // refrescan) y refresh periódico según `refreshMinutes`; al cambiar cualquier setting

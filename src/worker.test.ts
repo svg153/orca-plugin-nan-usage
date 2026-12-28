@@ -142,6 +142,40 @@ test('maps credits.model_limits into snapshot.modelLimits', () => {
   assert.equal(bare.modelLimits, undefined)
 })
 
+test('maps daily rows into snapshot.history (ascending, last 14)', () => {
+  const rows = Array.from({ length: 20 }, (_, i) => ({
+    date: `2026-12-${String(i + 1).padStart(2, '0')}`,
+    model: 'm',
+    total_tokens: 1,
+    api_requests: 1,
+    credits: i + 1,
+  }))
+  const snap = main.mapUsageResponse({ credits: { allowance: 1, used: 1 }, totals: {}, data: rows }, 'x')
+  assert.equal(snap.history?.length, 14)
+  assert.equal(snap.history?.[0].date, '2026-12-07')
+  assert.equal(snap.history?.[13].credits, 20)
+})
+
+test('key.set stores the key in secrets and key.status reports the source', async () => {
+  const originalKey = process.env.NAN_API_KEY
+  delete process.env.NAN_API_KEY
+  try {
+    const host = mockHost({ secrets: {} })
+    const worker = await mountWorker(main, { host })
+    const before = await worker.request('key.status')
+    assert.notEqual(before.source, 'secret')
+    const saved = await worker.request('key.set', { value: 'nan-test' })
+    assert.equal(saved.ok, true)
+    assert.equal(saved.source, 'secret')
+    assert.deepEqual(await worker.request('key.status'), { source: 'secret' })
+    const empty = await worker.request('key.set', { value: '   ' })
+    assert.equal(empty.ok, false)
+    await worker.deactivate()
+  } finally {
+    if (originalKey !== undefined) process.env.NAN_API_KEY = originalKey
+  }
+})
+
 test('usage.get answers from a fresh cache without any network', async () => {
   const host = mockHost({ storage: { 'usage.cache': freshSnapshot } })
   const worker = await mountWorker(main, { host })

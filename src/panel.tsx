@@ -4,6 +4,8 @@ import {
   Badge,
   Button,
   Heading,
+  Input,
+  Progress,
   Row,
   Stack,
   Text,
@@ -20,6 +22,24 @@ import type { NanUsageSnapshot } from './protocol'
 const snapshot = atom<NanUsageSnapshot | null>(null)
 /** Evita doble clic en "Actualizar" mientras hay un fetch en vuelo. */
 const busy = atom(false)
+/** Origen de la API key que reportó el worker. */
+const keyStatus = atom<string | null>(null)
+/** Borrador del input de clave (nunca se persiste en el panel). */
+const keyDraft = atom('')
+
+const KEY_SOURCE_LABEL: Record<string, string> = {
+  secret: 'secret store del plugin (secrets:own)',
+  env: 'variable de entorno NAN_API_KEY',
+  'providers.json': '~/.copilot/providers.json (BYOK Copilot CLI)',
+  none: 'ninguna — guárdala abajo',
+}
+
+/** Etiqueta legible del origen de la clave (fuera del JSX: el runtime de Orca valida
+ *  los hijos y rechaza expresiones ternarias con ?? como child). */
+export function keySourceLabel(status: string | null): string {
+  if (status === null) return '…'
+  return KEY_SOURCE_LABEL[status] ?? status
+}
 
 async function doRefresh(): Promise<void> {
   set(busy, true)
@@ -31,6 +51,14 @@ async function doRefresh(): Promise<void> {
   }
 }
 
+async function saveKey(): Promise<void> {
+  const value = read(keyDraft)
+  if (value.trim() === '') return
+  const answer = await plugin.request('key.set', { value }, { timeoutMs: 15_000 })
+  set(keyStatus, answer.source)
+  set(keyDraft, '')
+}
+
 /** Se ejecuta una vez antes del primer render; lo que se subscribe termina con el panel. */
 export function setup(ctx: PanelContext): void {
   ctx.subscriptions.push(
@@ -39,6 +67,10 @@ export function setup(ctx: PanelContext): void {
   void plugin
     .request('usage.get', {}, { timeoutMs: 30_000 })
     .then((s) => set(snapshot, s))
+    .catch(() => undefined)
+  void plugin
+    .request('key.status', {}, { timeoutMs: 10_000 })
+    .then((s) => set(keyStatus, s.source))
     .catch(() => undefined)
 }
 
@@ -121,6 +153,35 @@ export default function Panel() {
           )}
         </Stack>
       ) : null}
+
+      {s?.history && s.history.length > 0 ? (
+        <Stack gap="xs">
+          <Text muted size="xs">
+            Créditos por día (últimos {s.history.length}):
+          </Text>
+          {(() => {
+            const max = Math.max(...s.history.map((h) => h.credits), 1)
+            return s.history.map((h) => (
+              <Progress
+                key={h.date}
+                label={`${h.date} · ${fmtNum(h.credits)} cr`}
+                value={Math.round((h.credits / max) * 100)}
+              />
+            ))
+          })()}
+        </Stack>
+      ) : null}
+
+      <Stack gap="xs">
+        <Text muted size="xs">Clave de API — fuente actual: {keySourceLabel(read(keyStatus))}</Text>
+        <Row gap="xs">
+          <Button onPress={() => void saveKey()}>Guardar clave</Button>
+        </Row>
+        <Text muted size="xs">
+          Se guarda cifrada en el secret store de Orca y tiene preferencia sobre la variable de
+          entorno y el providers.json.
+        </Text>
+      </Stack>
 
       <Text muted size="xs">
         Fuente: GET /v1/usage · refresh, umbrales de aviso y base URL en Settings → NaN Usage.
