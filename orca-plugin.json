@@ -1,0 +1,105 @@
+{
+  "$schema": "https://raw.githubusercontent.com/stablyai/orca/main/docs/schemas/plugins/orca-plugin.v2.schema.json",
+  "manifestVersion": 2,
+  "id": "nan-usage",
+  "name": "NaN Usage",
+  "version": "0.2.0",
+  "description": "Créditos y consumo de NaN Builders en la barra de estado de Orca, con panel de detalle por modelo, alertas de umbral y límites por modelo.",
+  "author": {
+    "name": "svg153",
+    "url": "https://github.com/svg153"
+  },
+  "repository": "https://github.com/svg153/orca-plugin-nan-usage",
+  "homepage": "https://github.com/svg153/orca-plugin-nan-usage",
+  "license": "MIT",
+  "icon": "media/icon.png",
+  "cover": {
+    "path": "media/cover.png",
+    "alt": "NaN Usage: panel lateral con créditos del periodo, totales y desglose por modelo, junto al item de la barra de estado con el porcentaje de créditos."
+  },
+  "screenshots": [
+    {
+      "path": "media/screenshot-light.png",
+      "alt": "Panel NaN Usage con el badge del 42% de créditos, usados/quedan del periodo, tabla por modelo y límites por modelo.",
+      "caption": "Panel lateral y item de la barra de estado",
+      "theme": "light"
+    }
+  ],
+  "engines": {
+    "orca": ">=1.4.248"
+  },
+  "execution": "trusted-worker",
+  "pluginApi": 1,
+  "main": "src/worker.ts",
+  "contributes": {
+    "statusBarItems": [
+      {
+        "id": "nan-credits",
+        "text": "NaN …",
+        "icon": "gauge",
+        "tone": "neutral",
+        "tooltip": "Créditos de NaN Builders — clic para actualizar",
+        "command": "nan-usage.refresh"
+      }
+    ],
+    "commands": [
+      {
+        "id": "nan-usage.refresh",
+        "title": "NaN Usage: actualizar créditos"
+      }
+    ],
+    "panels": [
+      {
+        "id": "nan-usage",
+        "title": "NaN Usage",
+        "icon": "gauge",
+        "entry": "src/panel.tsx",
+        "ui": "components"
+      }
+    ],
+    "settings": [
+      {
+        "key": "refreshMinutes",
+        "title": "Intervalo de refresh (minutos)",
+        "type": "integer",
+        "default": 5,
+        "minimum": 1,
+        "maximum": 60
+      },
+      {
+        "key": "warnPercent",
+        "title": "Aviso cuando se supera (%)",
+        "type": "integer",
+        "default": 70,
+        "minimum": 1,
+        "maximum": 100
+      },
+      {
+        "key": "criticalPercent",
+        "title": "Alerta crítica cuando se supera (%)",
+        "type": "integer",
+        "default": 90,
+        "minimum": 1,
+        "maximum": 100
+      },
+      {
+        "key": "baseUrl",
+        "title": "Base URL de la API de NaN",
+        "type": "string",
+        "default": "https://api.nan.builders/v1",
+        "maxLength": 200
+      }
+    ]
+  },
+  "capabilities": [
+    {
+      "kind": "storage:own"
+    },
+    {
+      "kind": "settings:own"
+    },
+    {
+      "kind": "notifications:show"
+    }
+  ]
+}

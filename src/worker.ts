@@ -1,0 +1,299 @@
+// Worker del plugin NaN Usage: consulta `GET /v1/usage` de NaN Builders, mantiene el
+// snapshot en storage y mantiene el item de la barra de estado (`nan-credits`) fresco.
+// Orca transpila este archivo al cargarlo: no hay build step. Un guardado reinicia el
+// worker y pierde su estado en memoria, por eso el snapshot vive en orca.storage.
+import { readFile } from 'node:fs/promises'
+import { homedir } from 'node:os'
+import path from 'node:path'
+import type { JsonValue, OrcaWorkerApi } from 'orca/worker'
+import {
+  crossingAlerts,
+  fmtNum,
+  statusText,
+  statusTone,
+  statusTooltip,
+  type AlertState,
+} from './format'
+import type { NanUsageSnapshot } from './protocol'
+
+const CACHE_KEY = 'usage.cache'
+const ALERT_KEY = 'alert.state'
+const STATUS_ITEM_ID = 'nan-credits'
+
+/** Valores por defecto de las settings declaradas en el manifiesto. */
+export type NanUsageSettings = {
+  refreshMs: number
+  warnPercent: number
+  criticalPercent: number
+  baseUrl: string
+}
+
+export const DEFAULT_SETTINGS: NanUsageSettings = {
+  refreshMs: 5 * 60_000,
+  warnPercent: 70,
+  criticalPercent: 90,
+  baseUrl: 'https://api.nan.builders/v1',
+}
+
+/** Lee las settings del plugin (las declaradas leen su default hasta que se cambian). */
+export async function readSettings(orca: OrcaWorkerApi): Promise<NanUsageSettings> {
+  const [refresh, warn, critical, base] = await Promise.all([
+    orca.settings.get('refreshMinutes'),
+    orca.settings.get('warnPercent'),
+    orca.settings.get('criticalPercent'),
+    orca.settings.get('baseUrl'),
+  ])
+  const num = (v: JsonValue | undefined, d: number) =>
+    typeof v === 'number' && Number.isFinite(v) ? v : d
+  const str = (v: JsonValue | undefined, d: string) =>
+    typeof v === 'string' && v.trim() !== '' ? v.trim() : d
+  const minutes = Math.min(60, Math.max(1, num(refresh, 5)))
+  return {
+    refreshMs: minutes * 60_000,
+    warnPercent: Math.min(100, Math.max(1, num(warn, 70))),
+    criticalPercent: Math.min(100, Math.max(1, num(critical, 90))),
+    baseUrl: str(base, DEFAULT_SETTINGS.baseUrl),
+  }
+}
+
+/** La clave: variable de entorno primero; si no, la del provider `nan` de Copilot CLI.
+ *  `providers.json` guarda `providers` como array de {name, apiKey} (y también admite map). */
+export async function readApiKey(): Promise<string | null> {
+  const fromEnv = process.env.NAN_API_KEY
+  if (fromEnv) return fromEnv
+  try {
+    const raw = await readFile(path.join(homedir(), '.copilot', 'providers.json'), 'utf8')
+    const parsed = JSON.parse(raw) as {
+      providers?: Array<{ name?: string; apiKey?: string }> | Record<string, { apiKey?: string }>
+    }
+    const providers = parsed.providers
+    if (Array.isArray(providers)) {
+      return providers.find((p) => p?.name === 'nan')?.apiKey ?? null
+    }
+    return providers?.nan?.apiKey ?? null
+  } catch {
+    return null
+  }
+}
+
+/** Ventana del periodo de créditos: día 1 del mes actual → hoy (UTC). */
+export function monthWindow(now: Date = new Date()): { start: string; end: string } {
+  const start = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1))
+  const fmt = (d: Date) => d.toISOString().slice(0, 10)
+  return { start: fmt(start), end: fmt(now) }
+}
+
+/** Respuesta cruda de `GET /v1/usage` → snapshot tipado (agrupa filas día×modelo). */
+export function mapUsageResponse(data: Record<string, unknown>, fetchedAt: string): NanUsageSnapshot {
+  const rawCredits = (data.credits ?? {}) as Record<string, unknown>
+  const rawTotals = (data.totals ?? {}) as Record<string, unknown>
+  const rows = Array.isArray(data.data) ? (data.data as Record<string, unknown>[]) : []
+
+  const byModelMap = new Map<string, { totalTokens: number; apiRequests: number; credits: number }>()
+  for (const row of rows) {
+    const model = typeof row.model === 'string' ? row.model : 'unknown'
+    const acc = byModelMap.get(model) ?? { totalTokens: 0, apiRequests: 0, credits: 0 }
+    acc.totalTokens += Number(row.total_tokens ?? 0)
+    acc.apiRequests += Number(row.api_requests ?? 0)
+    acc.credits += Number(row.credits ?? 0)
+    byModelMap.set(model, acc)
+  }
+
+  const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0)
+  const rawLimits = Array.isArray(rawCredits.model_limits)
+    ? (rawCredits.model_limits as Record<string, unknown>[])
+    : []
+  const snapshot: NanUsageSnapshot = {
+    ok: true,
+    fetchedAt,
+    totals: {
+      totalTokens: num(rawTotals.total_tokens),
+      apiRequests: num(rawTotals.api_requests),
+      credits: num(rawTotals.credits),
+      cachedTokens: num(rawTotals.cached_tokens),
+    },
+    byModel: [...byModelMap.entries()]
+      .map(([model, v]) => ({ model, ...v }))
+      .sort((a, b) => b.credits - a.credits || b.totalTokens - a.totalTokens),
+  }
+  // Claves ausentes se omiten en vez de quedar como `undefined`: el host rechaza
+  // payloads storage/post con valores que no son JsonValue.
+  if (rawCredits.allowance !== undefined || rawCredits.used !== undefined) {
+    snapshot.credits = {
+      periodStart: String(rawCredits.period_start ?? '').slice(0, 10),
+      periodEnd: String(rawCredits.period_end ?? '').slice(0, 10),
+      allowance: num(rawCredits.allowance),
+      used: num(rawCredits.used),
+      remaining: num(rawCredits.remaining),
+      packCredits: num(rawCredits.pack_credits),
+      frozen: Boolean(rawCredits.frozen),
+    }
+  }
+  if (rawLimits.length > 0) {
+    snapshot.modelLimits = rawLimits.map((l) => ({
+      model: typeof l.model === 'string' ? l.model : 'unknown',
+      usedCredits: num(l.used_credits),
+      limitCredits: typeof l.limit_credits === 'number' ? l.limit_credits : null,
+      limitReached: Boolean(l.limit_reached),
+    }))
+  }
+  return snapshot
+}
+
+function isSnapshot(value: unknown): value is NanUsageSnapshot {
+  return typeof value === 'object' && value !== null && 'ok' in value && 'fetchedAt' in value
+}
+
+async function fetchSnapshot(baseUrl: string): Promise<NanUsageSnapshot> {
+  const fetchedAt = new Date().toISOString()
+  const key = await readApiKey()
+  if (!key) {
+    return {
+      ok: false,
+      error: 'NAN_API_KEY no encontrada (variable de entorno o ~/.copilot/providers.json)',
+      fetchedAt,
+    }
+  }
+  const { start, end } = monthWindow()
+  try {
+    const res = await fetch(`${baseUrl}/usage?start_date=${start}&end_date=${end}`, {
+      headers: { Authorization: `Bearer ${key}` },
+      signal: AbortSignal.timeout(15_000),
+    })
+    if (!res.ok) {
+      return { ok: false, error: `HTTP ${res.status} ${res.statusText}`, fetchedAt }
+    }
+    const data = (await res.json()) as Record<string, unknown>
+    return mapUsageResponse(data, fetchedAt)
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err), fetchedAt }
+  }
+}
+
+async function cachedSnapshot(orca: OrcaWorkerApi, refreshMs: number): Promise<NanUsageSnapshot | null> {
+  const cached = await orca.storage.get(CACHE_KEY)
+  // Los snapshots de error nunca cuentan como frescos: si se cachean, un fallo transitorio
+  // congela la barra durante todo el TTL.
+  if (!isSnapshot(cached) || !cached.ok) return null
+  const age = Date.now() - new Date(cached.fetchedAt).getTime()
+  if (!Number.isFinite(age) || age < 0 || age >= refreshMs) return null
+  return cached
+}
+
+function isAlertState(value: unknown): value is AlertState {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    typeof (value as AlertState).warned === 'boolean' &&
+    typeof (value as AlertState).critical === 'boolean'
+  )
+}
+
+/** Dispara notificaciones nativas al cruzar los umbrales de créditos (se rearma al bajar). */
+async function checkAlerts(
+  orca: OrcaWorkerApi,
+  snapshot: NanUsageSnapshot,
+  settings: NanUsageSettings,
+): Promise<void> {
+  if (!snapshot.ok || !snapshot.credits || snapshot.credits.allowance <= 0) return
+  const pct = Math.round((snapshot.credits.used / snapshot.credits.allowance) * 100)
+  const raw = await orca.storage.get(ALERT_KEY)
+  const prev: AlertState = isAlertState(raw) ? raw : { warned: false, critical: false }
+  const { next, fired } = crossingAlerts(pct, prev, settings.warnPercent, settings.criticalPercent)
+  await orca.storage.set(ALERT_KEY, next)
+  for (const f of fired) {
+    const title =
+      f === 'critical'
+        ? `NaN Builders: ${pct}% de créditos usados`
+        : `NaN Builders: aviso de créditos (${pct}%)`
+    const body = `Quedan ${fmtNum(snapshot.credits.remaining)} de ${fmtNum(snapshot.credits.allowance)} créditos (periodo ${snapshot.credits.periodStart} → ${snapshot.credits.periodEnd}).`
+    orca.log(`alerta ${f} (${pct}%)`)
+    try {
+      await orca.host.call('notifications.show', { title, body })
+    } catch (err) {
+      orca.log(`notifications.show falló: ${err instanceof Error ? err.message : String(err)}`)
+    }
+  }
+}
+
+async function publish(orca: OrcaWorkerApi, snapshot: NanUsageSnapshot): Promise<void> {
+  await orca.storage.set(CACHE_KEY, snapshot)
+  try {
+    await orca.host.call('statusBar.update', {
+      id: STATUS_ITEM_ID,
+      text: statusText(snapshot),
+      tone: statusTone(snapshot),
+      tooltip: statusTooltip(snapshot),
+      visible: true,
+    })
+  } catch (err) {
+    // El mock host de tests y versiones antiguas pueden no exponer statusBar.update.
+    orca.log(`statusBar.update omitido: ${err instanceof Error ? err.message : String(err)}`)
+  }
+  orca.panels.post('usage.changed', { snapshot })
+}
+
+async function refresh(
+  orca: OrcaWorkerApi,
+  opts: { force?: boolean } = {},
+): Promise<NanUsageSnapshot> {
+  const settings = await readSettings(orca)
+  if (!opts.force) {
+    const cached = await cachedSnapshot(orca, settings.refreshMs)
+    if (cached) return cached
+  }
+  const snapshot = await fetchSnapshot(settings.baseUrl)
+  orca.log(
+    `refresh: ok=${snapshot.ok}${snapshot.credits ? ` credits=${snapshot.credits.used}/${snapshot.credits.allowance}` : ''}${snapshot.error ? ` error=${snapshot.error}` : ''}`,
+  )
+  await publish(orca, snapshot)
+  await checkAlerts(orca, snapshot, settings)
+  return snapshot
+}
+
+let timer: ReturnType<typeof setInterval> | undefined
+
+/** Re-arra el intervalo con las settings vigentes (`refreshMinutes`). */
+async function armInterval(orca: OrcaWorkerApi): Promise<void> {
+  const settings = await readSettings(orca)
+  if (timer) clearInterval(timer)
+  timer = setInterval(() => {
+    void refresh(orca).catch((err) => orca.log(`refresh periódico falló: ${String(err)}`))
+  }, settings.refreshMs)
+}
+
+export default function activate(orca: OrcaWorkerApi): void {
+  orca.log('worker nan-usage activado')
+  orca.commands.register('nan-usage.refresh', async () => {
+    const s = await refresh(orca, { force: true })
+    return s.ok ? statusText(s) : `NaN Builders: ${s.error ?? 'error'}`
+  })
+
+  orca.panels.handle('usage.get', async () => {
+    const settings = await readSettings(orca)
+    const cached = await cachedSnapshot(orca, settings.refreshMs)
+    if (cached) return cached
+    const existing = await orca.storage.get(CACHE_KEY)
+    if (isSnapshot(existing)) return existing
+    return refresh(orca)
+  })
+
+  orca.panels.handle('usage.refresh', async () => refresh(orca, { force: true }))
+
+  // Refresh inicial (reutiliza caché fresca válida; los errores y la caché vieja se
+  // refrescan) y refresh periódico según `refreshMinutes`; al cambiar cualquier setting
+  // se re-arra el intervalo y se refresca (p. ej. al cambiar `baseUrl`).
+  void armInterval(orca).catch((err) => orca.log(`armInterval falló: ${String(err)}`))
+  void refresh(orca).catch((err) => orca.log(`refresh inicial falló: ${String(err)}`))
+  orca.settings.onDidChange(() => {
+    void armInterval(orca).catch((err) => orca.log(`armInterval falló: ${String(err)}`))
+    void refresh(orca, { force: true }).catch((err) =>
+      orca.log(`refresh post-settings falló: ${String(err)}`),
+    )
+  })
+}
+
+export function deactivate(): void {
+  if (timer) clearInterval(timer)
+  timer = undefined
+}

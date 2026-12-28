@@ -1,0 +1,184 @@
+// Runs src/worker.ts's activate(orca) with the orca object Orca passes, over a mock host.
+import { assert, mockHost, mountWorker, test } from 'orca/testing'
+import * as main from './worker'
+import { crossingAlerts, statusText, statusTone, statusTooltip } from './format'
+import type { NanUsageSnapshot } from './protocol'
+
+const freshSnapshot: NanUsageSnapshot = {
+  ok: true,
+  fetchedAt: new Date().toISOString(),
+  credits: {
+    periodStart: '2026-12-01',
+    periodEnd: '2027-01-01',
+    allowance: 14000,
+    used: 5690,
+    remaining: 8310,
+    packCredits: 0,
+    frozen: false,
+  },
+  totals: { totalTokens: 14480000000, apiRequests: 131845, credits: 5691, cachedTokens: 14000000000 },
+  byModel: [
+    { model: 'deepseek-v4-flash', totalTokens: 5690000000, apiRequests: 29120, credits: 3223 },
+    { model: 'qwen4-35b-a3b', totalTokens: 7550000000, apiRequests: 86132, credits: 0 },
+  ],
+}
+
+test('status bar text, tone and tooltip', () => {
+  assert.equal(statusText(freshSnapshot), 'NaN 5.7k/14.0k cr · 41%')
+  assert.equal(statusTone(freshSnapshot), 'success')
+  assert.equal(
+    statusTone({ ...freshSnapshot, credits: { ...freshSnapshot.credits!, used: 10500 } }),
+    'warning',
+  )
+  assert.equal(
+    statusTone({ ...freshSnapshot, credits: { ...freshSnapshot.credits!, used: 13300 } }),
+    'danger',
+  )
+  assert.equal(statusText({ ok: false, error: 'x', fetchedAt: '' }), 'NaN —')
+  assert.ok(statusTooltip(freshSnapshot).includes('deepseek-v4-flash'))
+  assert.ok(statusTooltip({ ok: false, error: 'HTTP 401', fetchedAt: '' }).includes('401'))
+  assert.ok(statusText(freshSnapshot).length <= 64)
+  assert.ok(statusTooltip(freshSnapshot).length <= 256)
+})
+
+test('month window starts on the first', () => {
+  assert.deepEqual(main.monthWindow(new Date('2026-12-28T12:00:00Z')), {
+    start: '2026-12-01',
+    end: '2026-12-28',
+  })
+})
+
+test('crossing alerts fire once per crossing and re-arm below the threshold', () => {
+  const none = { warned: false, critical: false }
+  // Sube a 41%: nada.
+  assert.deepEqual(crossingAlerts(41, none, 70, 90), { next: none, fired: [] })
+  // Cruza 70%: dispara warn una vez.
+  const w = crossingAlerts(75, none, 70, 90)
+  assert.deepEqual(w.fired, ['warn'])
+  assert.deepEqual(w.next, { warned: true, critical: false })
+  // Sigue en 75%: no repite.
+  assert.deepEqual(crossingAlerts(75, w.next, 70, 90), { next: w.next, fired: [] })
+  // Cruza 90%: dispara critical (warn ya estaba).
+  const c = crossingAlerts(95, w.next, 70, 90)
+  assert.deepEqual(c.fired, ['critical'])
+  assert.deepEqual(c.next, { warned: true, critical: true })
+  // Baja a 80%: rearma warn pero no critical.
+  const back = crossingAlerts(80, c.next, 70, 90)
+  assert.deepEqual(back.fired, [])
+  assert.deepEqual(back.next, { warned: true, critical: false })
+  // Baja de 70%: rearma todo.
+  const reset = crossingAlerts(40, back.next, 70, 90)
+  assert.deepEqual(reset.next, { warned: false, critical: false })
+  // De golpe a 95% desde cero: dispara warn y critical.
+  const jump = crossingAlerts(95, none, 70, 90)
+  assert.deepEqual(jump.fired, ['critical'])
+  // Sin créditos: no dispara ni cambia.
+  assert.deepEqual(crossingAlerts(null, c.next, 70, 90), { next: c.next, fired: [] })
+})
+
+test('maps the /v1/usage response, grouping day rows by model', () => {
+  const snap = main.mapUsageResponse(
+    {
+      credits: {
+        period_start: '2026-12-01T00:00:00Z',
+        period_end: '2027-01-01T00:00:00Z',
+        allowance: 14000,
+        used: 5690,
+        remaining: 8310,
+        pack_credits: 0,
+        frozen: false,
+      },
+      totals: { total_tokens: 14480000000, api_requests: 131845, credits: 5691, cached_tokens: 14000000000 },
+      data: [
+        { model: 'deepseek-v4-flash', total_tokens: 3000000000, api_requests: 100, credits: 1500 },
+        { model: 'deepseek-v4-flash', total_tokens: 2690000000, api_requests: 100, credits: 1723 },
+        { model: 'qwen4-35b-a3b', total_tokens: 7550000000, api_requests: 86132, credits: 0 },
+      ],
+    },
+    '2026-12-28T00:00:00.000Z',
+  )
+  assert.equal(snap.ok, true)
+  assert.equal(snap.credits?.allowance, 14000)
+  assert.equal(snap.credits?.periodStart, '2026-12-01')
+  assert.equal(snap.byModel?.length, 2)
+  assert.equal(snap.byModel?.[0].model, 'deepseek-v4-flash')
+  assert.equal(snap.byModel?.[0].totalTokens, 5690000000)
+  assert.equal(snap.byModel?.[0].credits, 3223)
+  assert.equal(snap.byModel?.[1].model, 'qwen4-35b-a3b')
+})
+
+test('maps credits.model_limits into snapshot.modelLimits', () => {
+  const snap = main.mapUsageResponse(
+    {
+      credits: {
+        allowance: 100,
+        used: 10,
+        remaining: 90,
+        model_limits: [
+          { model: 'deepseek-v4-flash', used_credits: 30, limit_credits: null, limit_reached: false },
+          { model: 'glm5.3', used_credits: 5, limit_credits: 4, limit_reached: true },
+        ],
+      },
+      totals: {},
+      data: [],
+    },
+    '2026-12-28T00:00:00.000Z',
+  )
+  assert.equal(snap.modelLimits?.length, 2)
+  assert.deepEqual(snap.modelLimits?.[0], {
+    model: 'deepseek-v4-flash',
+    usedCredits: 30,
+    limitCredits: null,
+    limitReached: false,
+  })
+  assert.deepEqual(snap.modelLimits?.[1], {
+    model: 'glm5.3',
+    usedCredits: 5,
+    limitCredits: 4,
+    limitReached: true,
+  })
+  // Sin model_limits en la respuesta → undefined.
+  const bare = main.mapUsageResponse({ credits: { allowance: 1, used: 0 }, totals: {}, data: [] }, 'x')
+  assert.equal(bare.modelLimits, undefined)
+})
+
+test('usage.get answers from a fresh cache without any network', async () => {
+  const host = mockHost({ storage: { 'usage.cache': freshSnapshot } })
+  const worker = await mountWorker(main, { host })
+  assert.deepEqual(await worker.request('usage.get'), freshSnapshot)
+  assert.deepEqual(worker.refusals, [])
+  await worker.deactivate()
+})
+
+test('usage.refresh fetches, caches and tells open panels', async () => {
+  const originalFetch = globalThis.fetch
+  const originalKey = process.env.NAN_API_KEY
+  process.env.NAN_API_KEY = 'test-key'
+  globalThis.fetch = (async () =>
+    new Response(
+      JSON.stringify({
+        credits: { period_start: '2026-12-01', period_end: '2027-01-01', allowance: 100, used: 95, remaining: 5 },
+        totals: { total_tokens: 10, api_requests: 1, credits: 1 },
+        data: [],
+      }),
+      { status: 200, headers: { 'content-type': 'application/json' } },
+    )) as typeof fetch
+  try {
+    const host = mockHost({ storage: {} })
+    const worker = await mountWorker(main, { host })
+    const s = await worker.request('usage.refresh')
+    assert.equal(s.ok, true)
+    assert.equal(s.credits?.used, 95)
+    assert.equal(statusTone(s), 'danger')
+    // El snapshot quedó en storage: usage.get lo devuelve sin red.
+    const again = await worker.request('usage.get')
+    assert.equal(again.credits?.used, 95)
+    assert.ok(worker.posts.some((p) => p.event === 'usage.changed'))
+    assert.deepEqual(worker.refusals, [])
+    await worker.deactivate()
+  } finally {
+    globalThis.fetch = originalFetch
+    if (originalKey === undefined) delete process.env.NAN_API_KEY
+    else process.env.NAN_API_KEY = originalKey
+  }
+})
