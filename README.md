@@ -14,10 +14,12 @@ umbral y límites por modelo.
   storage propio (`storage:own`). Los snapshots de error nunca cuentan como frescos.
 - **Alertas de umbral** (`notifications:show`): notificación nativa al cruzar `warnPercent` (70%)
   y `criticalPercent` (90%); se rearman al bajar del umbral, no spamean.
-- **Panel lateral "NaN Usage"**: créditos del periodo (usados/quedan, periodo, congelado), totales
-  de ventana (tokens, peticiones, créditos), tabla por modelo ordenada por créditos, estado de los
-  **límites por modelo** que la API reporta (`credits.model_limits`) e **histórico diario** (últimos
-  14 días) con barras nativas `Progress`.
+- **Panel lateral "NaN Usage"** (tabs para meter más datos en menos espacio, mismo patrón que
+  el pulse del `nan-cli` oficial): **Resumen** (créditos del periodo con barra, totales y
+  sparkline de ritmo diario en bloques de octavo), **Días** (chips `Badge` por día con el
+  desglose por modelo — el frame de Orca no da color custom, así que la paleta es top-4 +
+  «otros» = 5 tonos success/warning/danger/accent/neutral, con leyenda), **Modelos** (tabla
+  por modelo + límites de la API) y **Clave** (secret store).
 - **Clave en el secret store de Orca** (`secrets:own`): input `password` en el panel para guardar la
   API key cifrada; orden de búsqueda: secret store → `NAN_API_KEY` → `providers.json`.
 - **Comando** `NaN Usage: actualizar créditos` (paleta + item de barra): refresh forzado.
@@ -109,6 +111,8 @@ Gotchas del frame del panel (aprendidos a golpes):
 
 - Los átomos se leen con `read()` dentro del render; pasar el átomo crudo como child da
   `Object is not a valid child`.
+- En el runtime de tests las `Tabs` se cambian con `view.select({ type: 'Tabs' }, value)`, no con
+  `press()` (el press dice «the Tab has no onPress»).
 - El panel es sandboxed: no puede importar `node:*` de `worker.ts` (de ahí `src/format.ts`).
 - `mockHost` rechaza payloads con campos `undefined` (`invalid_params`): construye los objetos
   condicionalmente.
@@ -120,7 +124,7 @@ Gotchas del frame del panel (aprendidos a golpes):
 | `orca-plugin.json` | manifiesto v2 (trusted-worker, statusBarItems, command, panel, settings) |
 | `src/protocol.ts` | contrato panel↔worker: `usage.get`, `usage.refresh`, `key.set`, `key.status`, evento `usage.changed` |
 | `src/worker.ts` | fetch `/v1/usage`, caché, `statusBar.update`, alertas, settings, `resolveKey` (secrets→env→providers.json), handlers |
-| `src/format.ts` | helpers puros (`fmtNum`, `statusText/Tone/Tooltip`, `percentOf`, `toneFor`, `crossingAlerts`) — sin `node:*` para el frame del panel |
+| `src/format.ts` | helpers puros (`fmtNum`, `statusText/Tone/Tooltip`, `percentOf`, `toneFor`, `crossingAlerts`, `legendOf`, `daySegments`, `spark`) — sin `node:*` para el frame del panel |
 | `src/panel.tsx` | panel components (sin build step) |
 | `src/worker.test.ts`, `src/panel.test.tsx`, `src/panel.check.ts` | tests y check |
 

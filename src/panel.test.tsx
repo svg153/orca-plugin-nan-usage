@@ -30,12 +30,45 @@ test('first run: warns with a Callout when there is no API key', async () => {
     },
   })
   const view = await mount(panel, { host })
+  await view.select({ type: 'Tabs' }, 'clave')
   assert.ok(view.find({ type: 'Callout' }), 'el Callout de primera ejecución aparece')
   assert.ok(
     JSON.stringify(view.tree()).includes('Falta la API key'),
     'el título del Callout guía al usuario',
   )
   assert.ok(view.find({ text: 'Guardar clave' }), 'el botón de guardar sigue disponible')
+})
+
+test('dias tab: per-day chips colored by model tone', async () => {
+  const history = [
+    {
+      date: '2026-12-27',
+      credits: 100,
+      parts: [
+        { model: 'deepseek-v4-flash', credits: 60 },
+        { model: 'qwen4-35b-a3b', credits: 40 },
+      ],
+    },
+    {
+      date: '2026-12-28',
+      credits: 50,
+      parts: [
+        { model: 'deepseek-v4-flash', credits: 50 },
+      ],
+    },
+  ]
+  const host = mockHost({
+    requests: {
+      'usage.get': () => ({ ...snapshot, history }),
+      'key.status': () => ({ source: 'env' }),
+    },
+  })
+  const view = await mount(panel, { host })
+  await view.select({ type: 'Tabs' }, 'dias')
+  const tree = JSON.stringify(view.tree())
+  assert.ok(tree.includes('deepseek-v4-flash'), 'la leyenda nombra los modelos')
+  assert.ok(tree.includes('"tone":"success"'), 'el primer modelo recibe el tono success')
+  assert.ok(tree.includes('12-28'), 'los días se muestran abreviados MM-DD')
 })
 
 test('shows the credit percent and refreshes on demand', async () => {

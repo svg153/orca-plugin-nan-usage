@@ -62,6 +62,51 @@ export function statusTooltip(s: NanUsageSnapshot): string {
 /** Estado de alertas persistido entre refreshes; se rearma al bajar del umbral. */
 export type AlertState = { warned: boolean; critical: boolean }
 
+/** Tonos disponibles en el frame de Orca (no hay color custom): se usan como paleta.
+ *  Top-4 modelos + «otros» = 5 tonos exactos. */
+export type UiTone = 'neutral' | 'accent' | 'success' | 'warning' | 'danger'
+const TONE_CYCLE: UiTone[] = ['success', 'warning', 'danger', 'accent']
+
+export type HistoryDay = {
+  date: string
+  credits: number
+  parts: Array<{ model: string; credits: number }>
+}
+
+/** Leyenda: modelos top de toda la ventana con su tono asignado (orden = ranking global). */
+export function legendOf(history: HistoryDay[], topN = 4): Array<{ model: string; tone: UiTone }> {
+  const totals = new Map<string, number>()
+  for (const day of history) {
+    for (const p of day.parts ?? []) totals.set(p.model, (totals.get(p.model) ?? 0) + p.credits)
+  }
+  const ranked = [...totals.entries()].sort((a, b) => b[1] - a[1])
+  return ranked.slice(0, topN).map(([model], i) => ({ model, tone: TONE_CYCLE[i % TONE_CYCLE.length] }))
+}
+
+/** Segmentos de un día: los modelos de la leyenda con su tono; el resto se agrega en «otros». */
+export function daySegments(
+  parts: Array<{ model: string; credits: number }>,
+  legend: Array<{ model: string; tone: UiTone }>,
+): Array<{ model: string; credits: number; tone: UiTone }> {
+  const toneOf = new Map(legend.map((l) => [l.model, l.tone]))
+  const out: Array<{ model: string; credits: number; tone: UiTone }> = []
+  let rest = 0
+  for (const p of parts ?? []) {
+    const t = toneOf.get(p.model)
+    if (t) out.push({ ...p, tone: t })
+    else rest += p.credits
+  }
+  if (rest > 0) out.push({ model: 'otros', credits: rest, tone: 'neutral' })
+  return out
+}
+
+/** Sparkline de totales diarios en bloques de octavo (como el pulse del nan-cli oficial). */
+export function spark(values: number[]): string {
+  const blocks = ' ▁▂▃▄▅▆▇█'
+  const peak = Math.max(...values, 1)
+  return values.map((v) => blocks[Math.min(8, Math.round((v / peak) * 8))]).join('')
+}
+
 /** Decide qué alertas disparan al pasar de `prev` a `pct` y el nuevo estado.
  *  `pct` null (sin créditos) no dispara ni cambia nada; critical implica warn. */
 export function crossingAlerts(

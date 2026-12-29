@@ -1,7 +1,7 @@
 // Runs src/worker.ts's activate(orca) with the orca object Orca passes, over a mock host.
 import { assert, mockHost, mountWorker, test } from 'orca/testing'
 import * as main from './worker'
-import { crossingAlerts, statusText, statusTone, statusTooltip } from './format'
+import { crossingAlerts, daySegments, legendOf, spark, statusText, statusTone, statusTooltip } from './format'
 import type { NanUsageSnapshot } from './protocol'
 
 const freshSnapshot: NanUsageSnapshot = {
@@ -191,6 +191,39 @@ test('concurrent refreshes share a single network call', async () => {
   }
 })
 
+test('legendOf/daySegments/spark map models to the five Orca tones', () => {
+  const history = [
+    {
+      date: '2026-12-01',
+      credits: 10,
+      parts: [
+        { model: 'a', credits: 6 },
+        { model: 'b', credits: 3 },
+        { model: 'c', credits: 1 },
+      ],
+    },
+    { date: '2026-12-02', credits: 5, parts: [{ model: 'a', credits: 5 }] },
+  ]
+  const legend = legendOf(history)
+  assert.equal(legend.length, 3)
+  assert.equal(legend[0].model, 'a')
+  assert.equal(legend[0].tone, 'success')
+  assert.equal(legend[1].tone, 'warning')
+  const segs = daySegments(
+    [
+      { model: 'a', credits: 6 },
+      { model: 'z', credits: 4 },
+    ],
+    legend,
+  )
+  assert.deepEqual(segs, [
+    { model: 'a', credits: 6, tone: 'success' },
+    { model: 'otros', credits: 4, tone: 'neutral' },
+  ])
+  assert.equal(spark([0, 0, 10]), '  █')
+  assert.equal(spark([5, 5]), '██')
+})
+
 test('maps daily rows into snapshot.history (ascending, last 14)', () => {
   const rows = Array.from({ length: 20 }, (_, i) => ({
     date: `2026-12-${String(i + 1).padStart(2, '0')}`,
@@ -203,6 +236,23 @@ test('maps daily rows into snapshot.history (ascending, last 14)', () => {
   assert.equal(snap.history?.length, 14)
   assert.equal(snap.history?.[0].date, '2026-12-07')
   assert.equal(snap.history?.[13].credits, 20)
+  // desglose por modelo dentro de cada día
+  assert.deepEqual(snap.history?.[13].parts, [{ model: 'm', credits: 20 }])
+  const mixed = main.mapUsageResponse(
+    {
+      credits: { allowance: 1, used: 1 },
+      totals: {},
+      data: [
+        { date: '2026-12-01', model: 'a', credits: 3 },
+        { date: '2026-12-01', model: 'b', credits: 7 },
+      ],
+    },
+    'x',
+  )
+  assert.deepEqual(mixed.history?.[0].parts, [
+    { model: 'b', credits: 7 },
+    { model: 'a', credits: 3 },
+  ])
 })
 
 test('status bar guides the user when the key is missing (v0.3.1)', () => {
