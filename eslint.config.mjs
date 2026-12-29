@@ -3,7 +3,7 @@
 import tseslint from 'typescript-eslint'
 
 export default tseslint.config(
-  { ignores: ['media/**', '.orca/**', 'node_modules/**', '.ci-tmp/**', 'dist/**'] },
+  { ignores: ['media/**', '.orca/**', 'node_modules/**', '.ci-tmp/**', 'dist/**', 'orca-types/**'] },
   ...tseslint.configs.recommended,
   {
     languageOptions: {
