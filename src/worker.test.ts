@@ -142,6 +142,55 @@ test('maps credits.model_limits into snapshot.modelLimits', () => {
   assert.equal(bare.modelLimits, undefined)
 })
 
+test('mergeUsagePages concatenates rows and keeps last-page totals/credits', () => {
+  const merged = main.mergeUsagePages([
+    { data: [{ date: 'a' }], totals: { n: 1 }, credits: { used: 1 } },
+    { data: [{ date: 'b' }, { date: 'c' }], totals: { n: 2 }, credits: { used: 2 } },
+  ])
+  assert.equal((merged.data as unknown[]).length, 3)
+  assert.deepEqual(merged.totals, { n: 2 })
+  assert.deepEqual(merged.credits, { used: 2 })
+})
+
+test('sanitizeBaseUrl refuses non-https origins (Bearer-key exfiltration guard)', () => {
+  assert.equal(main.sanitizeBaseUrl('https://api.nan.builders/v1/'), 'https://api.nan.builders/v1')
+  assert.equal(main.sanitizeBaseUrl('http://localhost:8080/v1'), 'http://localhost:8080/v1')
+  assert.equal(main.sanitizeBaseUrl('http://127.0.0.1:8080/v1'), 'http://127.0.0.1:8080/v1')
+  assert.equal(main.sanitizeBaseUrl('http://evil.example/v1'), 'https://api.nan.builders/v1')
+  assert.equal(main.sanitizeBaseUrl('file:///etc/passwd'), 'https://api.nan.builders/v1')
+  assert.equal(main.sanitizeBaseUrl('not a url'), 'https://api.nan.builders/v1')
+  assert.equal(main.sanitizeBaseUrl(undefined), 'https://api.nan.builders/v1')
+})
+
+test('concurrent refreshes share a single network call', async () => {
+  const originalFetch = globalThis.fetch
+  const originalKey = process.env.NAN_API_KEY
+  process.env.NAN_API_KEY = 'test-key'
+  let calls = 0
+  globalThis.fetch = (async () => {
+    calls += 1
+    return new Response(JSON.stringify({ credits: { allowance: 1, used: 0 }, totals: {}, data: [] }), {
+      status: 200,
+    })
+  }) as typeof fetch
+  try {
+    const host = mockHost({ storage: {} })
+    const worker = await mountWorker(main, { host })
+    const [a, b] = await Promise.all([
+      worker.request('usage.refresh'),
+      worker.request('usage.refresh'),
+    ])
+    assert.equal(calls, 1)
+    assert.equal(a.ok, true)
+    assert.equal(b.ok, true)
+    await worker.deactivate()
+  } finally {
+    globalThis.fetch = originalFetch
+    if (originalKey === undefined) delete process.env.NAN_API_KEY
+    else process.env.NAN_API_KEY = originalKey
+  }
+})
+
 test('maps daily rows into snapshot.history (ascending, last 14)', () => {
   const rows = Array.from({ length: 20 }, (_, i) => ({
     date: `2026-12-${String(i + 1).padStart(2, '0')}`,

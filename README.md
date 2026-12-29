@@ -76,6 +76,11 @@ Notas por entorno:
   hooks, pero **no está documentado que los workers de plugins los reciban**, así que el plugin no
   depende de ellos (ni los necesita: `secrets:own` cubre el caso interactivo).
 - **Nunca** la clave va a código, storage del plugin, logs ni snapshots cacheados.
+- **`settings.baseUrl` se valida** (`sanitizeBaseUrl`): solo `https://` (o `http://localhost`
+  para dev); cualquier otro valor cae al default, así un valor de settings malicioso no puede
+  exfiltrar la Bearer key a otro origen.
+- **`/v1/usage` se pagina** (100 filas por página + `next_cursor`): el worker sigue hasta 20
+  páginas, así que `byModel` e histórico no se truncan en meses pesados.
 
 ## Seguridad
 
@@ -122,7 +127,7 @@ Gotchas del frame del panel (aprendidos a golpes):
 ## API de nan
 
 `GET https://api.nan.builders/v1/usage?start_date=…&end_date=…` (Bearer key; ventana ≤90 días,
-30 req/min). Devuelve `data[]` (filas día×modelo), `totals` (+`by_model`), `all_time` y `credits`
+30 req/min, **paginación** de 100 filas con `has_more`/`next_cursor`). Devuelve `data[]` (filas día×modelo), `totals` (+`by_model`), `all_time` y `credits`
 (`allowance`, `used`, `remaining`, `pack_credits`, `frozen`, `model_limits` por modelo con
 `limit_credits`/`limit_reached`).
 

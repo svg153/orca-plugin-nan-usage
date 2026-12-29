@@ -164,6 +164,64 @@ function isSnapshot(value: unknown): value is NanUsageSnapshot {
   return typeof value === 'object' && value !== null && 'ok' in value && 'fetchedAt' in value
 }
 
+/** URL base por defecto; `settings.baseUrl` se valida (solo https, o localhost en dev).
+ *  Evita que un valor de settings malicioso exfiltre la Bearer key a otro origen. */
+export function sanitizeBaseUrl(raw: string | undefined): string {
+  const fallback = 'https://api.nan.builders/v1'
+  if (!raw) return fallback
+  try {
+    const u = new URL(raw)
+    if (u.protocol === 'https:') return raw.replace(/\/+$/, '')
+    if (u.protocol === 'http:' && (u.hostname === 'localhost' || u.hostname === '127.0.0.1')) {
+      return raw.replace(/\/+$/, '')
+    }
+  } catch {
+    // Valor malformado: caemos al default.
+  }
+  return fallback
+}
+
+/** Fusiona páginas de `/v1/usage`: las filas se concatenan y `totals`/`credits` salen de la
+ *  última página (la API los repite idénticos en cada página). */
+export function mergeUsagePages(pages: Record<string, unknown>[]): Record<string, unknown> {
+  const rows: unknown[] = []
+  for (const p of pages) {
+    if (Array.isArray(p.data)) rows.push(...p.data)
+  }
+  const last = pages[pages.length - 1] ?? {}
+  return { ...last, data: rows }
+}
+
+const MAX_USAGE_PAGES = 20
+
+/** Descarga la ventana completa siguiendo `next_cursor` (la API pagina a 100 filas). */
+async function fetchUsageWindow(
+  baseUrl: string,
+  start: string,
+  end: string,
+  key: string,
+): Promise<Record<string, unknown>> {
+  const pages: Record<string, unknown>[] = []
+  let cursor: string | null = null
+  for (let page = 0; page < MAX_USAGE_PAGES; page++) {
+    const url = new URL(`${baseUrl}/usage`)
+    url.searchParams.set('start_date', start)
+    url.searchParams.set('end_date', end)
+    if (cursor) url.searchParams.set('cursor', cursor)
+    const res = await fetch(url, {
+      headers: { Authorization: `Bearer ${key}` },
+      signal: AbortSignal.timeout(15_000),
+    })
+    if (!res.ok) throw new Error(`HTTP ${res.status} ${res.statusText}`)
+    const data = (await res.json()) as Record<string, unknown>
+    pages.push(data)
+    const more = data.has_more === true && typeof data.next_cursor === 'string'
+    cursor = more ? (data.next_cursor as string) : null
+    if (!cursor) break
+  }
+  return mergeUsagePages(pages)
+}
+
 async function fetchSnapshot(orca: OrcaWorkerApi, baseUrl: string): Promise<NanUsageSnapshot> {
   const fetchedAt = new Date().toISOString()
   const { key } = await resolveKey(orca)
@@ -177,14 +235,7 @@ async function fetchSnapshot(orca: OrcaWorkerApi, baseUrl: string): Promise<NanU
   }
   const { start, end } = monthWindow()
   try {
-    const res = await fetch(`${baseUrl}/usage?start_date=${start}&end_date=${end}`, {
-      headers: { Authorization: `Bearer ${key}` },
-      signal: AbortSignal.timeout(15_000),
-    })
-    if (!res.ok) {
-      return { ok: false, error: `HTTP ${res.status} ${res.statusText}`, fetchedAt }
-    }
-    const data = (await res.json()) as Record<string, unknown>
+    const data = await fetchUsageWindow(sanitizeBaseUrl(baseUrl), start, end, key)
     return mapUsageResponse(data, fetchedAt)
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : String(err), fetchedAt }
@@ -254,7 +305,24 @@ async function publish(orca: OrcaWorkerApi, snapshot: NanUsageSnapshot): Promise
   orca.panels.post('usage.changed', { snapshot })
 }
 
+/** Dedupe por worker (WeakMap, no global): un timer y un refresh manual simultáneos del mismo
+ *  worker comparten la llamada de red; workers distintos (tests, varios mounts) no se pisan. */
+const inflightByWorker = new WeakMap<object, Promise<NanUsageSnapshot>>()
+
 async function refresh(
+  orca: OrcaWorkerApi,
+  opts: { force?: boolean } = {},
+): Promise<NanUsageSnapshot> {
+  const prev = inflightByWorker.get(orca)
+  if (prev) return prev
+  const p = doRefresh(orca, opts).finally(() => {
+    inflightByWorker.delete(orca)
+  })
+  inflightByWorker.set(orca, p)
+  return p
+}
+
+async function doRefresh(
   orca: OrcaWorkerApi,
   opts: { force?: boolean } = {},
 ): Promise<NanUsageSnapshot> {
