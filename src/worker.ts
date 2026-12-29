@@ -474,6 +474,41 @@ async function fetchWindows(orca: OrcaWorkerApi): Promise<WindowsPayload> {
   }
 }
 
+/** Comparativa: mes anterior completo + ventana [-60d,-30d] para deltas de las KPIs. */
+async function fetchCompare(orca: OrcaWorkerApi): Promise<{ ok: boolean; prevMonthTokens?: number; prevMonthCredits?: number; prev30dTokens?: number }> {
+  const settings = await readSettings(orca)
+  const raw = await orca.storage.get('compare.cache')
+  if (raw && typeof raw === 'object' && 'at' in (raw as object)) {
+    const c = raw as { at: string; payload: { ok: boolean; prevMonthTokens?: number; prevMonthCredits?: number; prev30dTokens?: number } }
+    if (Date.now() - Date.parse(c.at) < settings.refreshMs) return c.payload
+  }
+  const { key } = await resolveKey(orca)
+  if (!key) return { ok: false }
+  const base = sanitizeBaseUrl(settings.baseUrl)
+  const now = new Date()
+  const fmt = (d: Date) => d.toISOString().slice(0, 10)
+  const prevStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1))
+  const prevEnd = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 0))
+  try {
+    const [pm, p30] = await Promise.all([
+      fetchUsageWindow(base, fmt(prevStart), fmt(prevEnd), key),
+      fetchUsageWindow(base, fmt(new Date(now.getTime() - 60 * 86_400_000)), fmt(new Date(now.getTime() - 30 * 86_400_000)), key),
+    ])
+    const t = (d: Record<string, unknown>) => (d.totals ?? {}) as Record<string, unknown>
+    const n = (v: unknown) => (typeof v === 'number' ? v : 0)
+    const payload = {
+      ok: true,
+      prevMonthTokens: n(t(pm).total_tokens),
+      prevMonthCredits: n(t(pm).credits),
+      prev30dTokens: n(t(p30).total_tokens),
+    }
+    await orca.storage.set('compare.cache', { at: new Date().toISOString(), payload })
+    return payload
+  } catch {
+    return { ok: false }
+  }
+}
+
 async function publish(orca: OrcaWorkerApi, snapshot: NanUsageSnapshot): Promise<void> {
   await orca.storage.set(CACHE_KEY, snapshot)
   try {
@@ -581,6 +616,8 @@ export default function activate(orca: OrcaWorkerApi): void {
   orca.panels.handle('models.intel', async () => ({ rows: await buildIntel(orca) }))
 
   orca.panels.handle('usage.windows', async () => fetchWindows(orca))
+
+  orca.panels.handle('usage.compare', async () => fetchCompare(orca))
 
   orca.panels.handle('agent.launchWithModel', async ({ agent, model, prompt }) => {
     const ctx = (await orca.host.call('workspace.readContext', {})) as { workspaceId?: string } | null
