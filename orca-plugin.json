@@ -3,7 +3,7 @@
   "manifestVersion": 2,
   "id": "nan-usage",
   "name": "NaN Usage",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Créditos y consumo de NaN Builders en la barra de estado de Orca, con panel de detalle por modelo, alertas de umbral y límites por modelo.",
   "author": {
     "name": "svg153",
@@ -20,13 +20,19 @@
   "screenshots": [
     {
       "path": "media/screenshot-light.png",
-      "alt": "Panel NaN Usage con el badge del 42% de créditos, usados/quedan del periodo, tabla por modelo y límites por modelo.",
-      "caption": "Panel lateral y item de la barra de estado",
+      "alt": "Panel HTML NaN Usage: cabecera con el isotipo oficial, donut de créditos con degradado de marca, cifras del periodo y curva de ritmo diario.",
+      "caption": "Resumen: donut de créditos y ritmo diario",
+      "theme": "light"
+    },
+    {
+      "path": "media/screenshot-days.png",
+      "alt": "Pestaña Días: columnas apiladas por día con un color real por modelo y leyenda.",
+      "caption": "Días: columnas apiladas con color por modelo",
       "theme": "light"
     }
   ],
   "engines": {
-    "orca": ">=1.4.248"
+    "orca": ">=1.4.274"
   },
   "execution": "trusted-worker",
   "pluginApi": 1,
@@ -36,7 +42,7 @@
       {
         "id": "nan-credits",
         "text": "NaN …",
-        "icon": "gauge",
+        "icon": "blocks",
         "tone": "neutral",
         "tooltip": "Créditos de NaN Builders — clic para actualizar",
         "command": "nan-usage.refresh"
@@ -52,9 +58,13 @@
       {
         "id": "nan-usage",
         "title": "NaN Usage",
-        "icon": "gauge",
-        "entry": "src/panel.tsx",
-        "ui": "components"
+        "icon": {
+          "path": "M3 3h5v18H3z M16 3h5v18h-5z M8 6h4v4H8z M12 10h4v4h-4z",
+          "viewBox": "0 0 24 24",
+          "mode": "fill"
+        },
+        "entry": "panel.html",
+        "ui": "html"
       }
     ],
     "settings": [
