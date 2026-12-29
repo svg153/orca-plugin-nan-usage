@@ -213,8 +213,14 @@
         <div class="toolbar">
           <label class="xs muted" for="reco-case">¿Para qué caso?</label>
           <select id="reco-case"></select>
+          <label class="xs muted" for="launch-agent">Lanzar con</label>
+          <select id="launch-agent">
+            <option value="pi">Pi</option>
+            <option value="copilot">Copilot CLI</option>
+          </select>
         </div>
         <div class="reco" id="reco"></div>
+        <div id="launch-status" class="xs muted"></div>
       </div>
       <div class="card">
         <h2>Catálogo inteligente</h2>

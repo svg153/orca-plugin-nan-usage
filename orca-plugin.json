@@ -3,7 +3,7 @@
   "manifestVersion": 2,
   "id": "nan-usage",
   "name": "NaN Usage",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "Créditos y consumo de NaN Builders en la barra de estado de Orca, con panel de detalle por modelo, alertas de umbral y límites por modelo.",
   "author": {
     "name": "svg153",
@@ -67,6 +67,12 @@
         "ui": "html"
       }
     ],
+    "hooks": [
+      {
+        "event": "agent.launch.before",
+        "onError": "pass"
+      }
+    ],
     "settings": [
       {
         "key": "refreshMinutes",
@@ -113,6 +119,12 @@
     },
     {
       "kind": "secrets:own"
+    },
+    {
+      "kind": "agent:launch"
+    },
+    {
+      "kind": "workspace:read"
     }
   ]
 }

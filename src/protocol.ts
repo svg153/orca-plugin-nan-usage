@@ -98,6 +98,11 @@ declare module 'orca' {
     'models.intel': { output: { rows: IntelRow[] } }
     /** Ventanas 24h/30d + serie 30d (KPIs y multi-línea). */
     'usage.windows': { output: WindowsPayload }
+    /** Lanza un agente existente ya configurado con el modelo recomendado (agent.launch + hook). */
+    'agent.launchWithModel': {
+      input: { agent: string; model: string; prompt?: string }
+      output: { ok: boolean; terminalId?: string; error?: string }
+    }
   }
   interface PluginPanelEvents {
     /** Posted to every open panel whenever the snapshot changes. */
