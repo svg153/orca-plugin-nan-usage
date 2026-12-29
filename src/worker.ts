@@ -647,6 +647,17 @@ export default function activate(orca: OrcaWorkerApi): void {
     return next({ ...event, env: applied.env, command: applied.command })
   })
 
+  // Integración con el ecosistema Orca: al terminar un agente, refresca créditos y dispara
+  // alertas si cruzó umbrales mientras trabajaba (patrón de rub3n88/orca-nan).
+  orca.events.on('agent.status.changed', (payload) => {
+    const state = (payload as { state?: string }).state
+    if (state !== 'done') return
+    orca.log('agent.status.changed=done → refresh de créditos')
+    void refresh(orca, { force: true }).catch((err) =>
+      orca.log(`refresh post-agent falló: ${err instanceof Error ? err.message : String(err)}`),
+    )
+  })
+
   // Refresh inicial (reutiliza caché fresca válida; los errores y la caché vieja se
   // refrescan) y refresh periódico según `refreshMinutes`; al cambiar cualquier setting
   // se re-arra el intervalo y se refresca (p. ej. al cambiar `baseUrl`).
