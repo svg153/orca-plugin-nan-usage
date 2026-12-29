@@ -1,6 +1,6 @@
 // Helpers puros de la vista HTML: paleta, columnas apiladas, paths SVG, donut, escape.
 import { assert, test } from 'orca/testing'
-import { areaPaths, colorsFor, donut, esc, stacksFor, MODEL_COLORS, OTHER_COLOR } from './view'
+import { areaPaths, colorsFor, donut, esc, stacksFor, MODEL_COLORS, OTHER_COLOR, projection, historyCsv } from './view'
 import type { HistoryDay } from './format'
 
 const history: HistoryDay[] = [
@@ -71,4 +71,34 @@ test('donut clamps percent and computes the arc dash', () => {
 test('esc neutralizes HTML in model ids', () => {
   assert.equal(esc('<img src=x onerror=1>'), '&lt;img src=x onerror=1&gt;')
   assert.equal(esc('a&b"c\'d'), 'a&amp;b&quot;c&#39;d')
+})
+
+test('projection computes burn-rate, end-of-period forecast and days-to-exhaust', () => {
+  const hist: HistoryDay[] = [
+    { date: '2026-12-26', credits: 100, parts: [] },
+    { date: '2026-12-27', credits: 100, parts: [] },
+    { date: '2026-12-28', credits: 100, parts: [] },
+  ]
+  const credits = { used: 6000, remaining: 8000, allowance: 14000, periodEnd: '2027-01-01' }
+  const pr = projection(hist, credits, new Date('2026-12-29T00:00:00Z'))
+  assert.equal(pr.dailyAvg, 100)
+  assert.equal(pr.daysLeft, 3)
+  assert.equal(pr.projectedEnd, 6300)
+  assert.equal(pr.projectedPct, 45)
+  assert.equal(pr.exhaustInDays, 80)
+  // sin ritmo → sin fecha de agotamiento
+  const zero = projection([], credits, new Date('2026-12-29T00:00:00Z'))
+  assert.equal(zero.dailyAvg, 0)
+  assert.equal(zero.exhaustInDays, null)
+})
+
+test('historyCsv emits date,model,credits rows and quotes when needed', () => {
+  const csv = historyCsv([
+    { date: '2026-12-01', credits: 3, parts: [{ model: 'a', credits: 3 }] },
+    { date: '2026-12-02', credits: 2, parts: [{ model: 'we,ird"x', credits: 2 }] },
+  ])
+  const lines = csv.split('\n')
+  assert.equal(lines[0], 'date,model,credits')
+  assert.equal(lines[1], '2026-12-01,a,3')
+  assert.equal(lines[2], '2026-12-02,"we,ird""x",2')
 })

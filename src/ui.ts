@@ -2,12 +2,15 @@
 // y pinta el dashboard con los helpers puros de view.ts. Sin red propia (CSP del frame).
 import { fmtNum, percentOf } from './format'
 import type { NanUsageSnapshot } from './protocol'
-import { areaPaths, colorsFor, donut, esc, stacksFor, OTHER_COLOR } from './view'
+import { areaPaths, colorsFor, donut, esc, stacksFor, OTHER_COLOR, projection, historyCsv } from './view'
 
 type OrcaFrame = {
   plugin: {
     request(name: string, input?: unknown, opts?: { timeoutMs?: number }): Promise<unknown>
     on(event: string, cb: (payload: unknown) => void): { dispose(): void }
+  }
+  files?: {
+    saveAs(opts: { suggestedName: string; mimeType: string; data: ArrayBuffer }): Promise<{ status: string }>
   }
 }
 const orca = (window as unknown as { orca: OrcaFrame }).orca
@@ -17,6 +20,10 @@ const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) 
 let snapshot: NanUsageSnapshot | null = null
 let keySource: string | null = null
 let busy = false
+/** Rango de días en la tab Días: 7 | 14 | 0 (= todo el mes disponible). */
+let rangeDays = 14
+/** Modelo aislado al pulsar su leyenda; null = todos. */
+let isolated: string | null = null
 
 const KEY_LABEL: Record<string, string> = {
   secret: 'secret store del plugin (secrets:own)',
@@ -79,18 +86,58 @@ function renderResumen(): void {
   $('area-line').setAttribute('d', line)
   $('area-fill').setAttribute('d', area)
   $('area-range').textContent = hist.length ? `${hist[0].date.slice(5)} → ${hist[hist.length - 1].date.slice(5)}` : ''
+
+  const proj = $('proj')
+  if (s?.credits && hist.length > 0) {
+    const pr = projection(hist, s.credits)
+    const hot = pr.projectedPct !== null && pr.projectedPct >= 100
+    const warm = pr.projectedPct !== null && pr.projectedPct >= 85 && !hot
+    proj.innerHTML = `
+      <div class="cell"><div class="v">${fmtNum(pr.dailyAvg)}</div><div class="k">cr/día (ritmo)</div></div>
+      <div class="cell ${hot ? 'hot' : warm ? 'warm' : ''}"><div class="v">${pr.projectedPct === null ? '—' : pr.projectedPct + '%'}</div><div class="k">al cierre (~${fmtNum(pr.projectedEnd)} cr)</div></div>
+      <div class="cell"><div class="v">${pr.daysLeft}</div><div class="k">días al cierre</div></div>
+      <div class="cell ${pr.exhaustInDays !== null && pr.exhaustInDays <= pr.daysLeft ? 'hot' : ''}"><div class="v">${pr.exhaustInDays === null ? '∞' : pr.exhaustInDays + ' d'}</div><div class="k">hasta agotar</div></div>`
+  } else {
+    proj.innerHTML = ''
+  }
+}
+
+/** Historia visible en Días según rango y modelo aislado. */
+function visibleHistory(): NanUsageSnapshot['history'] {
+  let hist = snapshot?.history ?? []
+  if (rangeDays > 0) hist = hist.slice(-rangeDays)
+  if (isolated) {
+    const top = new Set(colorsFor(snapshot?.history ?? []).keys())
+    hist = hist
+      .map((d) => {
+        if (isolated === 'otros') {
+          const rest = (d.parts ?? []).filter((p) => !top.has(p.model)).reduce((a, p) => a + p.credits, 0)
+          return { date: d.date, credits: rest, parts: rest > 0 ? [{ model: 'otros', credits: rest }] : [] }
+        }
+        const p = (d.parts ?? []).find((x) => x.model === isolated)
+        return { date: d.date, credits: p ? p.credits : 0, parts: p ? [p] : [] }
+      })
+      .filter((d) => d.credits > 0)
+  }
+  return hist
 }
 
 function renderDias(): void {
-  const hist = snapshot?.history ?? []
-  const colors = colorsFor(hist)
+  const hist = visibleHistory()
+  const colors = colorsFor(snapshot?.history ?? [])
   const stacks = stacksFor(hist, colors)
 
   const legend = $('legend')
   const entries = [...colors.entries()]
   legend.innerHTML =
-    entries.map(([m, c]) => `<span class="item"><span class="swatch" style="background:${c}"></span>${esc(m)}</span>`).join('') +
-    `<span class="item"><span class="swatch" style="background:${OTHER_COLOR}"></span>otros</span>`
+    entries
+      .map(([m, c]) => {
+        const active = isolated === m
+        const dim = isolated !== null && !active
+        return `<button class="item${dim ? ' dim' : ''}" data-model="${esc(m)}" aria-pressed="${active}" title="Aislar ${esc(m)}"><span class="swatch" style="background:${c}"></span>${esc(m)}</button>`
+      })
+      .join('') +
+    `<button class="item${isolated !== null && isolated !== 'otros' ? ' dim' : ''}" data-model="otros" aria-pressed="${isolated === 'otros'}" title="Aislar el resto"><span class="swatch" style="background:${OTHER_COLOR}"></span>otros</button>`
 
   const chart = $('chart')
   chart.innerHTML = stacks
@@ -227,6 +274,55 @@ function wire(): void {
   $('keysave').addEventListener('click', () => void saveKey())
   $<HTMLInputElement>('keyinput').addEventListener('keydown', (e) => {
     if (e.key === 'Enter') void saveKey()
+  })
+
+  // Rangos de días.
+  $('ranges').addEventListener('click', (e) => {
+    const btn = (e.target as HTMLElement).closest('button[data-range]') as HTMLElement | null
+    if (!btn) return
+    rangeDays = Number(btn.dataset.range)
+    for (const b of Array.from($('ranges').querySelectorAll('button'))) {
+      b.setAttribute('aria-pressed', String(b === btn))
+    }
+    renderDias()
+  })
+
+  // Leyenda: aislar / restaurar modelo.
+  $('legend').addEventListener('click', (e) => {
+    const item = (e.target as HTMLElement).closest('button[data-model]') as HTMLElement | null
+    if (!item) return
+    const m = item.dataset.model ?? ''
+    isolated = isolated === m ? null : m
+    renderDias()
+  })
+
+  // Export CSV del desglose visible (necesita click; solo desktop).
+  const exportBtn = $('export')
+  if (!orca.files) exportBtn.disabled = true
+  exportBtn.addEventListener('click', () => {
+    if (!orca.files) return
+    const csv = historyCsv(visibleHistory())
+    const data = new TextEncoder().encode(csv).buffer as ArrayBuffer
+    void orca.files
+      .saveAs({ suggestedName: 'nan-usage.csv', mimeType: 'text/csv', data })
+      .catch(() => undefined)
+  })
+
+  // Tabs navegables con teclado (flechas / Home / End).
+  const tablist = document.querySelector('.tabs') as HTMLElement
+  const order = ['resumen', 'dias', 'modelos', 'clave']
+  tablist.addEventListener('keydown', (e) => {
+    const idx = order.findIndex((t) => $(`tab-${t}`) === document.activeElement)
+    if (idx < 0) return
+    let next = idx
+    if (e.key === 'ArrowRight') next = (idx + 1) % order.length
+    else if (e.key === 'ArrowLeft') next = (idx - 1 + order.length) % order.length
+    else if (e.key === 'Home') next = 0
+    else if (e.key === 'End') next = order.length - 1
+    else return
+    e.preventDefault()
+    setTab(order[next])
+    $(`tab-${order[next]}`).focus()
   })
 
   const chart = $('chart')

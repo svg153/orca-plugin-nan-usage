@@ -62,6 +62,16 @@ export function statusTooltip(s: NanUsageSnapshot): string {
 /** Estado de alertas persistido entre refreshes; se rearma al bajar del umbral. */
 export type AlertState = { warned: boolean; critical: boolean }
 
+/** Alertas por límite de modelo alcanzado: dispara solo los que entran en `limit_reached`
+ *  respecto al refresh anterior; se rearma cuando un modelo deja de estar alcanzado. */
+export function modelLimitAlerts(
+  reachedNow: string[],
+  prev: string[],
+): { next: string[]; fired: string[] } {
+  const prevSet = new Set(prev)
+  return { next: [...reachedNow], fired: reachedNow.filter((m) => !prevSet.has(m)) }
+}
+
 /** Tonos disponibles en el frame de Orca (no hay color custom): se usan como paleta.
  *  Top-4 modelos + «otros» = 5 tonos exactos. */
 export type UiTone = 'neutral' | 'accent' | 'success' | 'warning' | 'danger'
