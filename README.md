@@ -47,6 +47,36 @@ Cambiar cualquier setting re-arra el intervalo y refresca al instante.
       (BYOK de Copilot CLI; `providers` es un array, no un map).
 5. El item de la barra aparece en cuanto el worker refresca (inmediato al activar).
 
+## Clave de API: de dónde sale, dónde vive y dónde se deja
+
+El worker (`resolveKey` en `src/worker.ts`) busca la clave en este orden:
+
+1. **Secret store del plugin** (`secrets:own`): fichero cifrado de Orca protegido en reposo por
+   el keyring del SO (`secrets.protection: os-keyring`; en Linux sin key store el `set` falla y el
+   plugin lo reporta en el panel). Se guarda desde el panel (input `password` → «Guardar clave»).
+   Es el origen recomendado para personas terceras.
+2. **Variable de entorno `NAN_API_KEY`** del proceso de Orca: útil en headless, CI o hosts remotos
+   donde no hay UI ni keyring.
+3. **`~/.copilot/providers.json`** (`providers[].apiKey` con `name === "nan"`): fallback silencioso
+   para quien ya usa Copilot CLI con BYOK nan; en otras máquinas simplemente no existe.
+
+Si no hay clave en ningún origen (`missingKey`): la barra de estado muestra
+`NaN: falta API key` en tono warning con tooltip que indica dónde guardarla, y el panel enseña un
+`Callout` de warning con el input. No hay prompt nativo del host para secretos de plugin
+(`secrets` solo expone `get/set/delete`): el prompt lo pone la UI del plugin, el mismo patrón que
+`showInputBox` + `context.secrets` en extensiones de VS Code.
+
+Notas por entorno:
+
+- **Windows / macOS con keyring**: opción 1 (secret store), opción 2 como alternativa.
+- **Linux sin key store** (`secrets.protection: unavailable`): usa la opción 2; el plugin degrada
+  con un mensaje explícito en vez de fallar en silencio.
+- **Project Secrets de Orca** (Project Settings → Secrets & environment: keychain/Electron
+  safeStorage, AWS Secrets Manager, 1Password): Orca los inyecta como env en terminales, agents y
+  hooks, pero **no está documentado que los workers de plugins los reciban**, así que el plugin no
+  depende de ellos (ni los necesita: `secrets:own` cubre el caso interactivo).
+- **Nunca** la clave va a código, storage del plugin, logs ni snapshots cacheados.
+
 ## Seguridad
 
 - El perfil `trusted-worker` ejecuta Node.js **con el acceso de tu usuario**: aprueba el plugin

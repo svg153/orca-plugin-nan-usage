@@ -3,6 +3,7 @@
 import {
   Badge,
   Button,
+  Callout,
   Heading,
   Input,
   Progress,
@@ -26,6 +27,8 @@ const busy = atom(false)
 const keyStatus = atom<string | null>(null)
 /** Borrador del input de clave (nunca se persiste en el panel). */
 const keyDraft = atom('')
+/** Error de `key.set` (p. ej. keyring no disponible), mostrado en el panel. */
+const keyError = atom<string | null>(null)
 
 const KEY_SOURCE_LABEL: Record<string, string> = {
   secret: 'secret store del plugin (secrets:own)',
@@ -56,6 +59,7 @@ async function saveKey(): Promise<void> {
   if (value.trim() === '') return
   const answer = await plugin.request('key.set', { value }, { timeoutMs: 15_000 })
   set(keyStatus, answer.source)
+  set(keyError, answer.error ?? null)
   set(keyDraft, '')
 }
 
@@ -173,10 +177,21 @@ export default function Panel() {
       ) : null}
 
       <Stack gap="xs">
+        {read(keyStatus) === 'none' || read(keyDraft) !== '' ? (
+          <Callout tone="warning" title="Falta la API key">
+            Pégala abajo y pulsa «Guardar clave». Se guarda cifrada en el secret store de Orca
+            (keyring del SO) y tiene preferencia sobre la variable de entorno.
+          </Callout>
+        ) : null}
         <Text muted size="xs">Clave de API — fuente actual: {keySourceLabel(read(keyStatus))}</Text>
         <Row gap="xs">
           <Button onPress={() => void saveKey()}>Guardar clave</Button>
         </Row>
+        {read(keyError) !== null ? (
+          <Text tone="danger" size="xs">
+            {read(keyError)}
+          </Text>
+        ) : null}
         <Text muted size="xs">
           Se guarda cifrada en el secret store de Orca y tiene preferencia sobre la variable de
           entorno y el providers.json.

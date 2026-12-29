@@ -38,6 +38,8 @@ export interface NanUsageSnapshot {
   }>
   /** Créditos por día de la ventana, ascendente (últimos días). */
   history?: Array<{ date: string; credits: number }>
+  /** True cuando no hay API key en ningún origen: la barra avisa y el panel guía. */
+  missingKey?: boolean
 }
 
 declare module 'orca' {
@@ -47,7 +49,7 @@ declare module 'orca' {
     /** Force a fetch from `/v1/usage`, refresh the status bar item and answer. */
     'usage.refresh': { output: NanUsageSnapshot }
     /** Guarda la API key en el secret store del plugin (`secrets:own`). */
-    'key.set': { input: { value: string }; output: { ok: boolean; source: string } }
+    'key.set': { input: { value: string }; output: { ok: boolean; source: string; error?: string } }
     /** De dónde obtiene el worker la API key ahora mismo. */
     'key.status': { output: { source: string } }
   }

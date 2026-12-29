@@ -156,6 +156,15 @@ test('maps daily rows into snapshot.history (ascending, last 14)', () => {
   assert.equal(snap.history?.[13].credits, 20)
 })
 
+test('status bar guides the user when the key is missing (v0.3.1)', () => {
+  const s = { ok: false, missingKey: true, fetchedAt: 'x' } as NanUsageSnapshot
+  assert.equal(statusText(s), 'NaN: falta API key')
+  assert.equal(statusTone(s), 'warning')
+  assert.match(statusTooltip(s), /panel NaN Usage/)
+  // Un snapshot ok normal no se ve afectado.
+  const ok = { ...freshSnapshot } as NanUsageSnapshot
+  assert.notEqual(statusText(ok), 'NaN: falta API key')
+})
 test('key.set stores the key in secrets and key.status reports the source', async () => {
   const originalKey = process.env.NAN_API_KEY
   delete process.env.NAN_API_KEY

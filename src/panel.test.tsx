@@ -22,6 +22,22 @@ const snapshot: NanUsageSnapshot = {
   ],
 }
 
+test('first run: warns with a Callout when there is no API key', async () => {
+  const host = mockHost({
+    requests: {
+      'usage.get': () => ({ ok: false, missingKey: true, fetchedAt: new Date().toISOString() }),
+      'key.status': () => ({ source: 'none' }),
+    },
+  })
+  const view = await mount(panel, { host })
+  assert.ok(view.find({ type: 'Callout' }), 'el Callout de primera ejecución aparece')
+  assert.ok(
+    JSON.stringify(view.tree()).includes('Falta la API key'),
+    'el título del Callout guía al usuario',
+  )
+  assert.ok(view.find({ text: 'Guardar clave' }), 'el botón de guardar sigue disponible')
+})
+
 test('shows the credit percent and refreshes on demand', async () => {
   let used = 5690
   // Stands in for src/worker.ts: what each plugin.request answers.

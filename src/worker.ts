@@ -62,8 +62,12 @@ export type KeySource = 'secret' | 'env' | 'providers.json' | 'none'
 /** La clave, en orden: secret store del plugin → variable de entorno →
  *  `~/.copilot/providers.json` (BYOK de Copilot CLI; `providers` es un array, no un map). */
 export async function resolveKey(orca: OrcaWorkerApi): Promise<{ key: string | null; source: KeySource }> {
-  const fromSecrets = await orca.secrets.get('apiKey')
-  if (fromSecrets) return { key: fromSecrets, source: 'secret' }
+  try {
+    const fromSecrets = await orca.secrets.get('apiKey')
+    if (fromSecrets) return { key: fromSecrets, source: 'secret' }
+  } catch {
+    // Keyring no disponible (p. ej. Linux sin key store): seguimos con el siguiente origen.
+  }
   const fromEnv = process.env.NAN_API_KEY
   if (fromEnv) return { key: fromEnv, source: 'env' }
   try {
@@ -166,6 +170,7 @@ async function fetchSnapshot(orca: OrcaWorkerApi, baseUrl: string): Promise<NanU
   if (!key) {
     return {
       ok: false,
+      missingKey: true,
       error: 'NAN_API_KEY no encontrada (secret store del plugin, variable de entorno o ~/.copilot/providers.json)',
       fetchedAt,
     }
@@ -299,7 +304,16 @@ export default function activate(orca: OrcaWorkerApi): void {
   orca.panels.handle('key.set', async ({ value }) => {
     const trimmed = typeof value === 'string' ? value.trim() : ''
     if (trimmed === '') return { ok: false, source: (await resolveKey(orca)).source }
-    await orca.secrets.set('apiKey', trimmed)
+    try {
+      await orca.secrets.set('apiKey', trimmed)
+    } catch (err) {
+      // `secrets.protection: unavailable` (Linux sin key store) hace fallar set.
+      return {
+        ok: false,
+        source: (await resolveKey(orca)).source,
+        error: `El secret store no está disponible (${err instanceof Error ? err.message : String(err)}). Usa la variable de entorno NAN_API_KEY.`,
+      }
+    }
     orca.log('api key guardada en el secret store (secrets:own)')
     const { source } = await resolveKey(orca)
     void refresh(orca, { force: true }).catch((err) =>

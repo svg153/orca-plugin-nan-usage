@@ -28,6 +28,7 @@ export function toneFor(p: number | null): 'neutral' | 'success' | 'warning' | '
 
 /** Texto del item de la barra de estado (≤64 caracteres). */
 export function statusText(s: NanUsageSnapshot): string {
+  if (s.missingKey) return 'NaN: falta API key'
   if (!s.ok || !s.credits) return 'NaN —'
   const { used, allowance } = s.credits
   const pct = allowance > 0 ? Math.round((used / allowance) * 100) : 0
@@ -36,11 +37,17 @@ export function statusText(s: NanUsageSnapshot): string {
 
 /** Color del item de la barra de estado. */
 export function statusTone(s: NanUsageSnapshot): 'neutral' | 'success' | 'warning' | 'danger' {
+  if (s.missingKey) return 'warning'
   return toneFor(percentOf(s))
 }
 
 /** Tooltip del item (≤256 caracteres): periodo, usados, restantes y top de modelos. */
 export function statusTooltip(s: NanUsageSnapshot): string {
+  if (s.missingKey)
+    return 'Falta la API key de NaN: abre el panel NaN Usage (Settings → Plugins → NaN Usage) y guárdala en el secret store.'.slice(
+      0,
+      256,
+    )
   if (!s.ok) return `NaN Builders: ${s.error ?? 'error'}`.slice(0, 256)
   const c = s.credits
   if (!c) return 'NaN Builders: sin datos de créditos en la respuesta'.slice(0, 256)
