@@ -1,0 +1,236 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>NaN Usage</title>
+    <style>
+      /* Tokens de Orca (--orca-*) con fallback para verse bien fuera del host. */
+      :root {
+        --bg: var(--orca-background, #0d0d10);
+        --fg: var(--orca-foreground, #e8e8ec);
+        --card: var(--orca-card, #16161c);
+        --muted: var(--orca-muted-foreground, #8f8f9a);
+        --line: var(--orca-border, #2a2a33);
+        --accent: var(--orca-primary, #8b5cf6);
+        --accent-fg: var(--orca-primary-foreground, #ffffff);
+        --danger: var(--orca-destructive, #ef4444);
+        --radius: var(--orca-radius, 8px);
+        --font: var(--orca-font-sans, system-ui, -apple-system, 'Segoe UI', sans-serif);
+        --mono: var(--orca-font-mono, ui-monospace, 'SF Mono', Menlo, monospace);
+        --ok: #22c55e;
+        --warn: #f59e0b;
+      }
+      * { box-sizing: border-box; }
+      html, body { height: 100%; }
+      body {
+        margin: 0;
+        padding: 12px 12px 18px;
+        font: 12.5px/1.5 var(--font);
+        color: var(--fg);
+        background: var(--bg);
+        -webkit-font-smoothing: antialiased;
+      }
+      .mono { font-family: var(--mono); font-size: 11.5px; }
+      .muted { color: var(--muted); }
+      .xs { font-size: 10.5px; }
+
+      header { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+      header img { width: 22px; height: 22px; border-radius: 5px; image-rendering: pixelated; }
+      header h1 { font-size: 14px; font-weight: 650; margin: 0; letter-spacing: -0.01em; }
+      header .grow { flex: 1; }
+      .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); }
+      .dot.ok { background: var(--ok); }
+      .dot.err { background: var(--danger); }
+      button {
+        font: inherit; color: var(--fg); background: var(--card);
+        border: 1px solid var(--line); border-radius: 6px;
+        padding: 4px 10px; cursor: pointer;
+      }
+      button:hover { border-color: var(--accent); }
+      button:disabled { opacity: .5; cursor: default; }
+      button.primary { background: var(--accent); color: var(--accent-fg); border-color: transparent; }
+
+      .banner {
+        display: none; margin-bottom: 10px; padding: 7px 10px;
+        border: 1px solid var(--danger); border-radius: var(--radius);
+        color: var(--danger); font-size: 11.5px;
+      }
+      .banner.show { display: block; }
+      .callout {
+        margin-bottom: 10px; padding: 8px 10px; border-radius: var(--radius);
+        border: 1px solid var(--warn); color: var(--fg); font-size: 11.5px;
+        background: color-mix(in srgb, var(--warn) 12%, transparent);
+      }
+      .callout b { color: var(--warn); }
+
+      /* Tabs */
+      .tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--line); margin-bottom: 12px; }
+      .tabs button {
+        background: none; border: none; border-bottom: 2px solid transparent;
+        border-radius: 0; padding: 6px 10px; color: var(--muted); font-weight: 550;
+      }
+      .tabs button[aria-selected='true'] { color: var(--fg); border-bottom-color: var(--accent); }
+      [role='tabpanel'][hidden] { display: none; }
+
+      /* Resumen: donut + cifras */
+      .sum { display: grid; grid-template-columns: 116px 1fr; gap: 12px; align-items: center; }
+      .donut { position: relative; width: 116px; height: 116px; }
+      .donut svg { transform: rotate(-90deg); }
+      .donut .center {
+        position: absolute; inset: 0; display: grid; place-content: center; text-align: center;
+      }
+      .donut .pct { font-size: 22px; font-weight: 700; letter-spacing: -0.02em; }
+      .donut .lbl { font-size: 9.5px; color: var(--muted); text-transform: uppercase; letter-spacing: .07em; }
+      .kv { display: grid; gap: 3px; }
+      .kv .row { display: flex; justify-content: space-between; gap: 8px; }
+      .kv .row b { font-weight: 600; }
+      .area-wrap { margin-top: 12px; }
+      .area-wrap svg { width: 100%; height: 56px; display: block; }
+      .area-head { display: flex; justify-content: space-between; margin-bottom: 4px; }
+
+      /* Días: columnas apiladas */
+      .legend { display: flex; flex-wrap: wrap; gap: 6px 10px; margin-bottom: 10px; }
+      .legend .item { display: flex; align-items: center; gap: 5px; font-size: 10.5px; }
+      .swatch { width: 9px; height: 9px; border-radius: 2px; flex: none; }
+      .chart { display: flex; align-items: flex-end; gap: 3px; height: 132px; }
+      .colwrap { flex: 1; display: flex; flex-direction: column; justify-content: flex-end; height: 100%; min-width: 0; }
+      .col { display: flex; flex-direction: column-reverse; border-radius: 3px 3px 0 0; overflow: hidden; }
+      .seg { width: 100%; }
+      .seg:hover, .seg:focus-visible { filter: brightness(1.25); outline: none; }
+      .xlabels { display: flex; gap: 3px; margin-top: 4px; }
+      .xlabels span { flex: 1; text-align: center; font-size: 9px; color: var(--muted); min-width: 0; }
+      #tip {
+        position: fixed; z-index: 9; pointer-events: none; display: none;
+        background: var(--card); border: 1px solid var(--line); border-radius: 6px;
+        padding: 6px 8px; font-size: 10.5px; max-width: 220px;
+        box-shadow: 0 4px 14px rgb(0 0 0 / .35);
+      }
+      #tip .t { font-weight: 600; margin-bottom: 3px; }
+      #tip .r { display: flex; align-items: center; gap: 5px; }
+
+      /* Modelos */
+      table { width: 100%; border-collapse: collapse; font-size: 11.5px; }
+      th { text-align: left; color: var(--muted); font-weight: 550; font-size: 10px;
+           text-transform: uppercase; letter-spacing: .06em; padding: 4px 6px; border-bottom: 1px solid var(--line); }
+      td { padding: 5px 6px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+      td.num, th.num { text-align: right; font-family: var(--mono); font-size: 11px; }
+      .mname { display: flex; align-items: center; gap: 6px; min-width: 0; }
+      .mname span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .share { height: 4px; border-radius: 2px; background: var(--line); overflow: hidden; margin-top: 3px; }
+      .share i { display: block; height: 100%; }
+      h2.sec { font-size: 10px; font-weight: 600; color: var(--muted); text-transform: uppercase;
+               letter-spacing: .08em; margin: 14px 0 6px; }
+
+      /* Clave */
+      .keybox { display: grid; gap: 8px; }
+      input[type='password'] {
+        font: inherit; font-family: var(--mono); color: var(--fg); background: var(--card);
+        border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; width: 100%;
+      }
+      input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+      .err { color: var(--danger); font-size: 11px; }
+      footer { margin-top: 14px; color: var(--muted); font-size: 10px; }
+      .empty { color: var(--muted); padding: 8px 0; }
+    </style>
+  </head>
+  <body>
+    <header>
+      <img src="media/icon.png" alt="Isotipo de NaN Builders" />
+      <h1>NaN Usage</h1>
+      <span class="grow"></span>
+      <span id="dot" class="dot" title="estado del último refresh"></span>
+      <button id="refresh" title="Forzar refresh de /v1/usage">Actualizar</button>
+    </header>
+
+    <div id="banner" class="banner" role="alert"></div>
+    <div id="keycallout" class="callout" hidden>
+      <b>Falta la API key.</b> Pégala en la pestaña Clave y pulsa «Guardar clave»: se guarda cifrada
+      en el secret store de Orca (keyring del SO).
+    </div>
+
+    <div class="tabs" role="tablist" aria-label="Vistas de NaN Usage">
+      <button role="tab" id="tab-resumen" aria-controls="pan-resumen" aria-selected="true">Resumen</button>
+      <button role="tab" id="tab-dias" aria-controls="pan-dias" aria-selected="false">Días</button>
+      <button role="tab" id="tab-modelos" aria-controls="pan-modelos" aria-selected="false">Modelos</button>
+      <button role="tab" id="tab-clave" aria-controls="pan-clave" aria-selected="false">Clave</button>
+    </div>
+
+    <section role="tabpanel" id="pan-resumen" aria-labelledby="tab-resumen">
+      <div class="sum">
+        <div class="donut">
+          <svg viewBox="0 0 116 116" width="116" height="116" aria-hidden="true">
+            <defs>
+              <linearGradient id="grad" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0" stop-color="#06b6d4" />
+                <stop offset="1" stop-color="#d946ef" />
+              </linearGradient>
+            </defs>
+            <circle cx="58" cy="58" r="48" fill="none" stroke="var(--line)" stroke-width="10" />
+            <circle id="arc" cx="58" cy="58" r="48" fill="none" stroke="url(#grad)"
+                    stroke-width="10" stroke-linecap="round" stroke-dasharray="0 999" />
+          </svg>
+          <div class="center">
+            <div class="pct" id="pct">—</div>
+            <div class="lbl">créditos</div>
+          </div>
+        </div>
+        <div class="kv" id="kv"><div class="empty">Cargando…</div></div>
+      </div>
+      <div class="area-wrap">
+        <div class="area-head xs muted">
+          <span>Ritmo diario (créditos/día)</span><span id="area-range"></span>
+        </div>
+        <svg id="area" viewBox="0 0 300 56" preserveAspectRatio="none" aria-hidden="true">
+          <defs>
+            <linearGradient id="areagrad" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" stop-color="#8b5cf6" stop-opacity=".45" />
+              <stop offset="1" stop-color="#8b5cf6" stop-opacity="0" />
+            </linearGradient>
+          </defs>
+          <path id="area-fill" fill="url(#areagrad)" d="" />
+          <path id="area-line" fill="none" stroke="#8b5cf6" stroke-width="1.6" d="" />
+        </svg>
+      </div>
+    </section>
+
+    <section role="tabpanel" id="pan-dias" aria-labelledby="tab-dias" hidden>
+      <div class="legend" id="legend"></div>
+      <div class="chart" id="chart"></div>
+      <div class="xlabels" id="xlabels"></div>
+      <p class="xs muted" style="margin:8px 0 0">
+        Altura = créditos del día; cada color = un modelo (pasa el cursor para el desglose).
+      </p>
+    </section>
+
+    <section role="tabpanel" id="pan-modelos" aria-labelledby="tab-modelos" hidden>
+      <table>
+        <thead>
+          <tr><th>Modelo</th><th class="num">Créditos</th><th class="num">Tokens</th><th class="num">Req</th></tr>
+        </thead>
+        <tbody id="models"></tbody>
+      </table>
+      <h2 class="sec">Límites por modelo (API)</h2>
+      <div id="limits" class="xs muted"></div>
+    </section>
+
+    <section role="tabpanel" id="pan-clave" aria-labelledby="tab-clave" hidden>
+      <div class="keybox">
+        <div class="xs muted">Fuente actual: <span id="keysrc">…</span></div>
+        <input id="keyinput" type="password" placeholder="nan-…" autocomplete="off"
+               aria-label="API key de NaN" />
+        <div><button id="keysave" class="primary">Guardar clave</button></div>
+        <div id="keyerr" class="err" hidden></div>
+        <div class="xs muted">
+          Se guarda cifrada en el secret store de Orca y tiene preferencia sobre la variable de
+          entorno NAN_API_KEY y el providers.json de Copilot CLI.
+        </div>
+      </div>
+    </section>
+
+    <div id="tip"></div>
+    <footer>Fuente: GET /v1/usage · refresh, umbrales y base URL en Settings → Plugins → NaN Usage.</footer>
+
+    <script type="module" src="src/ui.ts"></script>
+  </body>
+</html>

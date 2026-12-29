@@ -7,19 +7,25 @@ umbral y límites por modelo.
 ## Qué hace
 
 - **Item de barra de estado** (`contributes.statusBarItems`): `NaN 5.9k/14.0k cr · 42%` con icono
-  gauge y tono según el % consumido (success <70, warning 70-90, danger >90). Tooltip con el
-  periodo, usados, restantes y el top-3 de modelos. Al pulsarlo se ejecuta el refresh forzado.
+  `blocks` (el enum de la barra no admite imágenes/SVG custom; ver «Iconos y marca») y tono según
+  el % consumido (success <70, warning 70-90, danger >90). Tooltip con el periodo, usados,
+  restantes y el top-3 de modelos. Al pulsarlo se ejecuta el refresh forzado.
 - **Worker** (`trusted-worker`, arranca al activar el plugin y vive mientras esté habilitado):
   consulta `GET /v1/usage` (ventana = mes actual) cada `refreshMinutes` y cachea el snapshot en su
   storage propio (`storage:own`). Los snapshots de error nunca cuentan como frescos.
 - **Alertas de umbral** (`notifications:show`): notificación nativa al cruzar `warnPercent` (70%)
   y `criticalPercent` (90%); se rearman al bajar del umbral, no spamean.
-- **Panel lateral "NaN Usage"** (tabs para meter más datos en menos espacio, mismo patrón que
-  el pulse del `nan-cli` oficial): **Resumen** (créditos del periodo con barra, totales y
-  sparkline de ritmo diario en bloques de octavo), **Días** (chips `Badge` por día con el
-  desglose por modelo — el frame de Orca no da color custom, así que la paleta es top-4 +
-  «otros» = 5 tonos success/warning/danger/accent/neutral, con leyenda), **Modelos** (tabla
-  por modelo + límites de la API) y **Clave** (secret store).
+- **Panel lateral "NaN Usage"** (`ui: "html"`, página real con CSS sobre los tokens `--orca-*`):
+  cabecera con el **isotipo oficial** de NaN, y tabs para meter más datos en menos espacio
+  (mismo patrón que el pulse del `nan-cli` oficial):
+  - **Resumen**: donut SVG de créditos con degradado de marca (cian→magenta), cifras del periodo
+    y curva de área del ritmo diario.
+  - **Días**: **columnas apiladas** por día con un **color real por modelo** (rampa de marca
+    violeta/cian/magenta + verde/ámbar/azul/rojo/lime, «otros» en slate), leyenda y tooltip al
+    pasar el cursor o focar con teclado.
+  - **Modelos**: tabla con punto de color, barra de share, créditos/tokens/req + límites de la API.
+  - **Clave**: input `password` + guardado en el secret store.
+  El frame HTML sí da color libre (a diferencia del runtime `components`, limitado a tonos).
 - **Clave en el secret store de Orca** (`secrets:own`): input `password` en el panel para guardar la
   API key cifrada; orden de búsqueda: secret store → `NAN_API_KEY` → `providers.json`.
 - **Comando** `NaN Usage: actualizar créditos` (paleta + item de barra): refresh forzado.
@@ -37,9 +43,9 @@ Cambiar cualquier setting re-arra el intervalo y refresca al instante.
 
 ## Instalación
 
-1. Orca ≥ **1.4.248** y una cuenta de NaN con API key.
+1. Orca ≥ **1.4.274** y una cuenta de NaN con API key.
 2. **Settings → Plugins → ⋯ → Add plugin → From a Git URL…**:
-   `https://github.com/svg153/orca-plugin-nan-usage` (elige el tag `v0.3.0`) → Install.
+   `https://github.com/svg153/orca-plugin-nan-usage` (elige el tag `v0.5.0`) → Install.
 3. Revisa el acceso que pide (worker Node con tu acceso de usuario + storage + settings +
    notificaciones + secrets) y apruébalo.
 4. **Clave de API**, en este orden de preferencia:
@@ -107,15 +113,31 @@ orca plugin shot local.nan-usage --status-bar        # barra (la ventana oculta 
                                                      # no reflejar statusBar.update en vivo)
 ```
 
-Gotchas del frame del panel (aprendidos a golpes):
+Gotchas del frame HTML (aprendidos a golpes):
 
-- Los átomos se leen con `read()` dentro del render; pasar el átomo crudo como child da
-  `Object is not a valid child`.
-- En el runtime de tests las `Tabs` se cambian con `view.select({ type: 'Tabs' }, value)`, no con
-  `press()` (el press dice «the Tab has no onPress»).
-- El panel es sandboxed: no puede importar `node:*` de `worker.ts` (de ahí `src/format.ts`).
-- `mockHost` rechaza payloads con campos `undefined` (`invalid_params`): construye los objetos
-  condicionalmente.
+- El bridge es `window.orca` (congelado): `orca.plugin.request(name, input, {timeoutMs})` y
+  `orca.plugin.on(event, cb)`; los tokens de tema llegan como CSS custom properties `--orca-*`.
+- Assets por URL relativa (`media/icon.png`, `src/ui.ts`); **sin red propia** (CSP del frame):
+  todo lo que no esté en la carpeta del plugin, `data:` o `blob:` falla.
+- `orca plugin check` no renderiza paneles `html` («No components panels… to check»): la
+  verificación visual es `orca plugin shot <key> --panel <id>`.
+- El runtime `components` (si se usa) lee átomos con `read()` y cambia Tabs con
+  `view.select({type:'Tabs'}, value)`; `mockHost` rechaza payloads con `undefined`.
+- El panel es sandboxed: no puede importar `node:*` de `worker.ts` (de ahí `src/format.ts`/`view.ts`).
+
+## Iconos y marca
+
+Tres sitios, tres formatos distintos:
+
+| Sitio | Formato | Qué usamos |
+|---|---|---|
+| Página del plugin (`icon` del manifest) | PNG/WEBP cuadrado ≥128, ≤256 KB | isotipo oficial `media/icon.png` |
+| Activity bar / tab del panel (`panels[].icon`) | nombre built-in **o** objeto SVG inline `{path, viewBox, mode}` (manifest v2, ≥1.4.274) | path de la **N pixelada** en `mode: fill` |
+| Barra de estado (`statusBarItems[].icon` / `statusBar.update`) | **solo enum** de iconos built-in (sin imágenes ni SVG) | `blocks` (lo más cercano al espíritu pixel de la marca) |
+
+El isotipo N (cian→magenta sobre oscuro) es la marca de NaN Builders, servida por
+`nan.builders` (`apple-touch-icon.png`); se usa aquí solo para identificar compatibilidad.
+El logotipo y la marca pertenecen a NaN Builders / Helmcode; este plugin no es obra oficial suya.
 
 ## Estructura
 
@@ -124,9 +146,10 @@ Gotchas del frame del panel (aprendidos a golpes):
 | `orca-plugin.json` | manifiesto v2 (trusted-worker, statusBarItems, command, panel, settings) |
 | `src/protocol.ts` | contrato panel↔worker: `usage.get`, `usage.refresh`, `key.set`, `key.status`, evento `usage.changed` |
 | `src/worker.ts` | fetch `/v1/usage`, caché, `statusBar.update`, alertas, settings, `resolveKey` (secrets→env→providers.json), handlers |
-| `src/format.ts` | helpers puros (`fmtNum`, `statusText/Tone/Tooltip`, `percentOf`, `toneFor`, `crossingAlerts`, `legendOf`, `daySegments`, `spark`) — sin `node:*` para el frame del panel |
-| `src/panel.tsx` | panel components (sin build step) |
-| `src/worker.test.ts`, `src/panel.test.tsx`, `src/panel.check.ts` | tests y check |
+| `src/format.ts` | helpers puros (`fmtNum`, `statusText/Tone/Tooltip`, `percentOf`, `toneFor`, `crossingAlerts`, `rankModels`, `legendOf`, `daySegments`, `spark`) — sin `node:*` |
+| `src/view.ts` | helpers puros de la vista HTML (`colorsFor`, `stacksFor`, `areaPaths`, `donut`, `esc`) |
+| `panel.html` + `src/ui.ts` | panel HTML/CSS (frame aislado) y su lógica contra `window.orca` |
+| `src/worker.test.ts`, `src/view.test.ts` | tests (worker + helpers de vista) |
 
 ## API de nan
 
@@ -134,13 +157,6 @@ Gotchas del frame del panel (aprendidos a golpes):
 30 req/min, **paginación** de 100 filas con `has_more`/`next_cursor`). Devuelve `data[]` (filas día×modelo), `totals` (+`by_model`), `all_time` y `credits`
 (`allowance`, `used`, `remaining`, `pack_credits`, `frozen`, `model_limits` por modelo con
 `limit_credits`/`limit_reached`).
-
-## Marca y assets
-
-El isotipo **N** del icono y del cover es la marca de NaN Builders: se usa aquí únicamente para
-identificar compatibilidad (asset oficial servido por `nan.builders`: `apple-touch-icon.png`,
-N pixelada en degradado cian→magenta sobre oscuro). El logotipo y la marca pertenecen a
-NaN Builders / Helmcode; este plugin no es una obra oficial de ellos.
 
 ## License
 

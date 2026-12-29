@@ -73,6 +73,15 @@ export type HistoryDay = {
   parts: Array<{ model: string; credits: number }>
 }
 
+/** Ranking global de modelos por créditos en la ventana (para asignar color/tono). */
+export function rankModels(history: HistoryDay[], topN = 8): string[] {
+  const totals = new Map<string, number>()
+  for (const day of history) {
+    for (const p of day.parts ?? []) totals.set(p.model, (totals.get(p.model) ?? 0) + p.credits)
+  }
+  return [...totals.entries()].sort((a, b) => b[1] - a[1]).slice(0, topN).map(([m]) => m)
+}
+
 /** Leyenda: modelos top de toda la ventana con su tono asignado (orden = ranking global). */
 export function legendOf(history: HistoryDay[], topN = 4): Array<{ model: string; tone: UiTone }> {
   const totals = new Map<string, number>()
