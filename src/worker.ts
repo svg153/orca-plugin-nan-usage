@@ -343,15 +343,18 @@ async function checkAlerts(
   }
 }
 
+/** Normalised capabilities per model (what the rows consume). */
+type ModelCaps = { contextWindow: number | null; vision: boolean; reasoning: boolean; tools: boolean }
+
 /** Capacidades de `/v1/models`, cacheadas 24 h (no cambian a menudo). */
-async function fetchCapabilities(orca: OrcaWorkerApi): Promise<Map<string, Record<string, unknown>>> {
+async function fetchCapabilities(orca: OrcaWorkerApi): Promise<Map<string, ModelCaps>> {
   const raw = await orca.storage.get('models.cache')
   if (raw && typeof raw === 'object' && 'at' in (raw as object) && 'map' in (raw as object)) {
-    const c = raw as { at: string; map: Record<string, Record<string, unknown>> }
+    const c = raw as { at: string; map: Record<string, ModelCaps> }
     if (Date.now() - Date.parse(c.at) < 86_400_000) return new Map(Object.entries(c.map))
   }
   const { key } = await resolveKey(orca)
-  const map = new Map<string, Record<string, unknown>>()
+  const map = new Map<string, ModelCaps>()
   if (!key) return map
   try {
     const res = await fetch(`${sanitizeBaseUrl(DEFAULT_SETTINGS.baseUrl)}/models`, {
@@ -359,9 +362,24 @@ async function fetchCapabilities(orca: OrcaWorkerApi): Promise<Map<string, Recor
       signal: AbortSignal.timeout(15_000),
     })
     if (res.ok) {
-      const d = (await res.json()) as { data?: Record<string, unknown>[] }
+      const d = (await res.json()) as {
+        data?: {
+          id?: string
+          context_window?: unknown
+          supports_vision?: unknown
+          supports_reasoning?: unknown
+          supports_function_calling?: unknown
+        }[]
+      }
       for (const m of d.data ?? []) {
-        if (typeof m.id === 'string') map.set(m.id, m)
+        if (typeof m.id === 'string') {
+          map.set(m.id, {
+            contextWindow: typeof m.context_window === 'number' ? m.context_window : null,
+            vision: Boolean(m.supports_vision),
+            reasoning: Boolean(m.supports_reasoning),
+            tools: Boolean(m.supports_function_calling),
+          })
+        }
       }
       await orca.storage.set('models.cache', { at: new Date().toISOString(), map: Object.fromEntries(map) })
     }
@@ -396,10 +414,10 @@ async function buildIntel(orca: OrcaWorkerApi): Promise<IntelRow[]> {
       blendCr: publishedBlendCr(intel),
       usedCredits,
       totalTokens,
-      contextWindow: typeof c?.context_window === 'number' ? c.context_window : null,
-      vision: Boolean(c?.supports_vision),
-      reasoning: Boolean(c?.supports_reasoning),
-      tools: Boolean(c?.supports_function_calling),
+      contextWindow: c?.contextWindow ?? null,
+      vision: Boolean(c?.vision),
+      reasoning: Boolean(c?.reasoning),
+      tools: Boolean(c?.tools),
     })
   }
   for (const intel of MODEL_INTEL) {

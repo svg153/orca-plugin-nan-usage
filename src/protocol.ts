@@ -2,7 +2,7 @@
 export {}
 
 /** NaN Builders usage snapshot the worker obtains from `GET /v1/usage`. */
-export interface NanUsageSnapshot {
+export type NanUsageSnapshot = {
   ok: boolean
   error?: string
   /** ISO timestamp of when this snapshot was fetched. */
@@ -52,7 +52,7 @@ export interface NanUsageSnapshot {
 }
 
 /** Model intelligence row: curated intel + capabilities + real usage. */
-export interface IntelRow {
+export type IntelRow = {
   id: string
   name: string
   useCases: string[]
@@ -75,7 +75,7 @@ export interface IntelRow {
 }
 
 /** 24h/30d windows + 30d day×model series for KPIs and multi-line. */
-export interface WindowsPayload {
+export type WindowsPayload = {
   ok: boolean
   error?: string
   h24?: { totalTokens: number; credits: number; apiRequests: number; cachedTokens: number; promptTokens: number; completionTokens: number }

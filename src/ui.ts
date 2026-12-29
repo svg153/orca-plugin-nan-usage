@@ -74,8 +74,9 @@ function renderHeader(): void {
   if (snapshot && !snapshot.ok) { b.textContent = snapshot.error ?? 'Error desconocido'; b.classList.add('show') }
   else b.classList.remove('show')
   $('keycallout').hidden = keySource !== 'none'
-  $('refresh').disabled = busy
-  $('refresh').textContent = busy ? t('refreshing') : t('refresh')
+  const refreshBtn = $<HTMLButtonElement>('refresh')
+  refreshBtn.disabled = busy
+  refreshBtn.textContent = busy ? t('refreshing') : t('refresh')
 }
 
 function renderResumen(): void {
@@ -137,7 +138,7 @@ function renderResumen(): void {
   } else proj.innerHTML = '<div class="empty">No history to project.</div>'
 }
 
-function visibleHistory(): NanUsageSnapshot['history'] {
+function visibleHistory(): NonNullable<NanUsageSnapshot['history']> {
   let hist = snapshot?.history ?? []
   if (rangeDays > 0) hist = hist.slice(-rangeDays)
   if (isolated) {
@@ -180,7 +181,7 @@ function renderTendencia(): void {
   const colorOf = new Map(ranked.map(([m], i) => [m, ['#8b5cf6', '#06b6d4', '#d946ef', '#22c55e', '#f59e0b', '#3b82f6', '#ef4444', '#84cc16'][i]]))
   mlSeries = series
   mlRanked = ranked.map(([m]) => [m, colorOf.get(m) as string])
-  $('ml-legend').innerHTML = ranked.map(([m, c]) => `<span class="item" style="cursor:default"><span class="swatch" style="background:${colorOf.get(m)}"></span>${esc(m)}</span>`).join('')
+  $('ml-legend').innerHTML = ranked.map(([m]) => `<span class="item" style="cursor:default"><span class="swatch" style="background:${colorOf.get(m)}"></span>${esc(m)}</span>`).join('')
   const max = Math.max(...series.map((d) => Math.max(...d.parts.map((p) => p.tokens), 0)), 1)
   const W = 300, H = 150
   const x = (i: number) => (series.length > 1 ? (i / (series.length - 1)) * W : W / 2)
@@ -209,7 +210,8 @@ function renderModelos(): void {
   ).join('') || '<div class="empty">No models for that case.</div>'
 
   let list = rows
-  if (filterCase) list = list.filter((r) => r.useCases.includes(filterCase))
+  const fc = filterCase
+  if (fc) list = list.filter((r) => r.useCases.includes(fc))
   list = [...list].sort((a, b) => {
     if (sortBy === 'usage') return b.usedCredits - a.usedCredits
     if (sortBy === 'quality') return a.tier - b.tier || (a.effectiveCr ?? 1e9) - (b.effectiveCr ?? 1e9)
@@ -310,7 +312,7 @@ function wire(): void {
     isolated = isolated === m ? null : m
     renderDias()
   })
-  const exportBtn = $('export')
+  const exportBtn = $<HTMLButtonElement>('export')
   if (!orca.files) exportBtn.disabled = true
   exportBtn.addEventListener('click', () => {
     if (!orca.files) return

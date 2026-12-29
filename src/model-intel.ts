@@ -44,6 +44,12 @@ export type ModelIntel = {
   ext: boolean
   free: boolean
   blurb: string
+  /** Capabilities reported live by /v1/models (optional: curated rows may lack them). */
+  vision?: boolean
+  reasoning?: boolean
+  tools?: boolean
+  /** Context window reported by /v1/models (null when unknown). */
+  contextWindow?: number | null
 }
 
 /** Snapshot curated 2026-12-29 from nan.builders/model-guide + /credits. */

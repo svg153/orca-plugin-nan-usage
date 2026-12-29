@@ -1,0 +1,50 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: verify (typecheck, lint, pure tests, manifest, i18n)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Pure test suites (host-independent)
+        run: npm run test:ci
+
+      - name: Manifest + media policy
+        run: node ci/validate-manifest.mjs
+
+      - name: i18n consistency
+        run: node ci/check-i18n.mjs
+
+      - name: Full suite note
+        run: |
+          echo "The full suite (worker + frame, 32 tests) requires the Orca CLI:"
+          echo "  orca plugin test ."
+          echo "Run it locally / in the dev reload before merging UI or worker changes."

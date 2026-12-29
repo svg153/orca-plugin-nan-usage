@@ -12,8 +12,9 @@
 [![Orca](https://img.shields.io/badge/Orca-%E2%89%A51.4.274-8b5cf6)](https://orca.dev)
 [![Release](https://img.shields.io/github/v/release/svg153/orca-plugin-nan-usage)](https://github.com/svg153/orca-plugin-nan-usage/releases)
 [![Tests](https://img.shields.io/badge/tests-32%2F32-22c55e)](#development)
+[![CI](https://github.com/svg153/orca-plugin-nan-usage/actions/workflows/ci.yml/badge.svg)](https://github.com/svg153/orca-plugin-nan-usage/actions/workflows/ci.yml)
 
-[Demo](#demo) · [Features](#features) · [Install](#install) · [Model intelligence](#model-intelligence) · [Privacy](#privacy--security) · [Contributing](CONTRIBUTING.md) · [Roadmap](#roadmap)
+[Demo](#demo) · [Features](#features) · [Install](#install) · [Model intelligence](#model-intelligence) · [Privacy](#privacy--security) · [Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md) · [Roadmap](#roadmap)
 
 </div>
 
@@ -108,11 +109,18 @@ Every NaN model costs differently and suits different tasks. The plugin makes th
 ## Development
 
 ```bash
+npm install                # dev tooling (typecheck / lint / pure tests)
+npm run typecheck          # tsc --noEmit (Orca types vendored in .orca/types)
+npm run lint               # eslint (flat config)
+npm run test:ci            # host-independent suites in CI (no Orca CLI needed)
+
 orca plugin validate .     # manifest + contributions
-orca plugin test .         # tests (worker + helpers + launch + intel)
+orca plugin test .         # full suite (worker + frame, 32 tests)
 orca plugin dev reload .   # dev reload (new capabilities → new approval fingerprint)
 orca plugin logs local.nan-usage
 orca plugin shot local.nan-usage --panel nan-usage   # visual check (check doesn't render html)
+node ci/validate-manifest.mjs   # manifest + media policy (also in CI)
+node ci/check-i18n.mjs            # i18n consistency (also in CI)
 ```
 
 Layout: `src/worker.ts` (fetch/cache/alerts/hooks), `src/ui.ts` + `panel.html` (HTML frame),

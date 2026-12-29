@@ -31,7 +31,7 @@ export type LaunchInjection = { env: Record<string, string>; commandSuffix: stri
 export function launchInjectionFor(
   agent: string,
   modelId: string,
-  apiKey: string | null,
+  _apiKey: string | null,
 ): LaunchInjection | null {
   if (!isLaunchAgent(agent)) return null
   if (!isValidModelId(modelId)) return null
