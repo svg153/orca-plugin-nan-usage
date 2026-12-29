@@ -1,7 +1,6 @@
 // Pure helpers for the panel HTML view: per-model palette, stacked columns,
 // area and donut SVG paths. No DOM and no node:* → testable in Node and usable in the frame.
 import { rankModels, type HistoryDay } from './format'
-import type { NanUsageSnapshot } from './protocol'
 
 /** Real per-model palette (the HTML frame gives free color, unlike components).
  *  NaN brand ramp first (violet/cyan/magenta), then green/amber/blue/red/lime.

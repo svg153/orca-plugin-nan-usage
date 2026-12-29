@@ -40,6 +40,12 @@ These rules apply to **everyone: human contributors and AI agents alike.** Agent
 6. After merge, tag a release (`vX.Y.Z`) when the change is user-facing; the directory indexer
    re-reviews tagged releases.
 
+## Vendored Orca types
+
+Orca generates host types into `.orca/types/`, which Orca git-ignores. They are vendored in
+`orca-types/` so CI typecheck is reproducible. After an Orca upgrade: run `orca plugin dev reload .`
+then copy `.orca/types/*` into `orca-types/` and commit.
+
 ## i18n
 
 - English is the source language in `panel.html` and `src/ui.ts`.

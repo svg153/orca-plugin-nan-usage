@@ -1,3 +1,4 @@
+/// <reference types="node" />
 // Runs src/worker.ts's activate(orca) with the orca object Orca passes, over a mock host.
 import { assert, mockHost, mountWorker, test } from 'orca/testing'
 import * as main from './worker'
@@ -18,8 +19,8 @@ const freshSnapshot: NanUsageSnapshot = {
   },
   totals: { totalTokens: 14480000000, apiRequests: 131845, credits: 5691, cachedTokens: 14000000000 },
   byModel: [
-    { model: 'deepseek-v4-flash', totalTokens: 5690000000, apiRequests: 29120, credits: 3223 },
-    { model: 'qwen4-35b-a3b', totalTokens: 7550000000, apiRequests: 86132, credits: 0 },
+    { model: 'deepseek-v4-flash', totalTokens: 5690000000, apiRequests: 29120, credits: 3223, promptTokens: 5100000000, completionTokens: 560000000, cachedTokens: 4900000000 },
+    { model: 'qwen4-35b-a3b', totalTokens: 7550000000, apiRequests: 86132, credits: 0, promptTokens: 7000000000, completionTokens: 550000000, cachedTokens: 6800000000 },
   ],
 }
 

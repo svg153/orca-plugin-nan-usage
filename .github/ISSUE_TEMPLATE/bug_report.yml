@@ -1,0 +1,32 @@
+name: Bug report
+description: Something broken in the plugin
+labels: [bug]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: Plugin version
+      placeholder: v0.11.0
+    validations:
+      required: true
+  - type: input
+    id: orca
+    attributes:
+      label: Orca version
+      placeholder: 1.4.274
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you expected vs what happened. Include `orca plugin logs local.nan-usage` output if relevant.
+    validations:
+      required: true
+  - type: checkboxes
+    id: safety
+    attributes:
+      label: Safety
+      options:
+        - label: I have not included any API key or secret in this report
+          required: true
