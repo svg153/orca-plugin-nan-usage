@@ -1,6 +1,7 @@
 // Helpers puros de la vista HTML del panel: paleta por modelo, columnas apiladas,
 // paths SVG del área y del donut. Sin DOM y sin node:* → testeable en Node y usable en el frame.
 import { rankModels, type HistoryDay } from './format'
+import type { NanUsageSnapshot } from './protocol'
 
 /** Paleta real por modelo (el frame HTML sí da color libre, a diferencia del components).
  *  Primero la rampa de marca de NaN (violeta/cian/magenta), luego verdes/ámbar/azul/rojo/lime.
@@ -70,4 +71,40 @@ export function donut(pct: number, r: number): { circumference: number; dash: nu
 /** Escapa texto para innerHTML (los ids de modelo vienen de la API). */
 export function esc(s: string): string {
   return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c] as string)
+}
+
+export type Projection = {
+  dailyAvg: number
+  daysLeft: number
+  projectedEnd: number
+  projectedPct: number | null
+  exhaustInDays: number | null
+}
+
+/** Burn-rate: ritmo medio reciente y proyección al cierre del periodo / agotamiento. */
+export function projection(
+  history: HistoryDay[],
+  credits: { used: number; remaining: number; allowance: number; periodEnd: string },
+  now: Date = new Date(),
+): Projection {
+  const days = history.length
+  const dailyAvg = days > 0 ? history.reduce((a, d) => a + d.credits, 0) / days : 0
+  const end = Date.parse(`${credits.periodEnd}T00:00:00Z`)
+  const daysLeft = Number.isFinite(end) ? Math.max(0, Math.ceil((end - now.getTime()) / 86_400_000)) : 0
+  const projectedEnd = credits.used + dailyAvg * daysLeft
+  const projectedPct = credits.allowance > 0 ? Math.round((projectedEnd / credits.allowance) * 100) : null
+  const exhaustInDays = dailyAvg > 0 ? Math.floor(credits.remaining / dailyAvg) : null
+  return { dailyAvg, daysLeft, projectedEnd, projectedPct, exhaustInDays }
+}
+
+/** CSV del desglose día×modelo para exportar (orca.files.saveAs). */
+export function historyCsv(history: HistoryDay[]): string {
+  const cell = (s: string) => (/[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s)
+  const lines = ['date,model,credits']
+  for (const d of history) {
+    for (const p of d.parts ?? []) {
+      lines.push(`${cell(d.date)},${cell(p.model)},${p.credits}`)
+    }
+  }
+  return lines.join('\n')
 }

@@ -1,7 +1,7 @@
 // Runs src/worker.ts's activate(orca) with the orca object Orca passes, over a mock host.
 import { assert, mockHost, mountWorker, test } from 'orca/testing'
 import * as main from './worker'
-import { crossingAlerts, daySegments, legendOf, spark, statusText, statusTone, statusTooltip } from './format'
+import { crossingAlerts, daySegments, legendOf, modelLimitAlerts, spark, statusText, statusTone, statusTooltip } from './format'
 import type { NanUsageSnapshot } from './protocol'
 
 const freshSnapshot: NanUsageSnapshot = {
@@ -222,6 +222,19 @@ test('legendOf/daySegments/spark map models to the five Orca tones', () => {
   ])
   assert.equal(spark([0, 0, 10]), '  █')
   assert.equal(spark([5, 5]), '██')
+})
+
+test('modelLimitAlerts fires only newly-reached models and re-arms when cleared', () => {
+  const a = modelLimitAlerts(['x'], [])
+  assert.deepEqual(a.fired, ['x'])
+  assert.deepEqual(a.next, ['x'])
+  const b = modelLimitAlerts(['x', 'y'], ['x'])
+  assert.deepEqual(b.fired, ['y'])
+  const c = modelLimitAlerts([], ['x', 'y'])
+  assert.deepEqual(c.fired, [])
+  assert.deepEqual(c.next, [])
+  const d = modelLimitAlerts(['x'], [])
+  assert.deepEqual(d.fired, ['x']) // re-armado tras haberse limpiado
 })
 
 test('maps daily rows into snapshot.history (ascending, last 14)', () => {

@@ -88,6 +88,19 @@
       .area-wrap { margin-top: 12px; }
       .area-wrap svg { width: 100%; height: 56px; display: block; }
       .area-head { display: flex; justify-content: space-between; margin-bottom: 4px; }
+      .proj { margin-top: 12px; display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+      .proj .cell { border: 1px solid var(--line); border-radius: var(--radius); padding: 6px 8px; background: var(--card); }
+      .proj .cell .v { font-size: 14px; font-weight: 650; letter-spacing: -0.01em; }
+      .proj .cell .k { font-size: 9.5px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+      .proj .cell.hot .v { color: var(--danger); }
+      .proj .cell.warm .v { color: var(--warn); }
+      .toolbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
+      .ranges { display: flex; gap: 2px; }
+      .ranges button { padding: 3px 8px; font-size: 10.5px; color: var(--muted); }
+      .ranges button[aria-pressed='true'] { color: var(--fg); border-color: var(--accent); }
+      .legend .item { cursor: pointer; border-radius: 4px; padding: 1px 4px; }
+      .legend .item[aria-pressed='true'] { background: var(--card); outline: 1px solid var(--accent); }
+      .legend .item.dim { opacity: .4; }
 
       /* Días: columnas apiladas */
       .legend { display: flex; flex-wrap: wrap; gap: 6px 10px; margin-bottom: 10px; }
@@ -192,9 +205,18 @@
           <path id="area-line" fill="none" stroke="#8b5cf6" stroke-width="1.6" d="" />
         </svg>
       </div>
+      <div class="proj" id="proj"></div>
     </section>
 
     <section role="tabpanel" id="pan-dias" aria-labelledby="tab-dias" hidden>
+      <div class="toolbar">
+        <div class="ranges" id="ranges" role="group" aria-label="Rango de días">
+          <button data-range="7" aria-pressed="false">7 d</button>
+          <button data-range="14" aria-pressed="true">14 d</button>
+          <button data-range="0" aria-pressed="false">Mes</button>
+        </div>
+        <button id="export" title="Exportar el desglose día×modelo a CSV">Exportar CSV</button>
+      </div>
       <div class="legend" id="legend"></div>
       <div class="chart" id="chart"></div>
       <div class="xlabels" id="xlabels"></div>

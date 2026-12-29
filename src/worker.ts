@@ -9,6 +9,7 @@ import type { JsonValue, OrcaWorkerApi } from 'orca/worker'
 import {
   crossingAlerts,
   fmtNum,
+  modelLimitAlerts,
   statusText,
   statusTone,
   statusTooltip,
@@ -18,6 +19,7 @@ import type { NanUsageSnapshot } from './protocol'
 
 const CACHE_KEY = 'usage.cache'
 const ALERT_KEY = 'alert.state'
+const MODEL_ALERT_KEY = 'alert.modelLimits'
 const STATUS_ITEM_ID = 'nan-credits'
 
 /** Valores por defecto de las settings declaradas en el manifiesto. */
@@ -280,7 +282,28 @@ async function checkAlerts(
   snapshot: NanUsageSnapshot,
   settings: NanUsageSettings,
 ): Promise<void> {
-  if (!snapshot.ok || !snapshot.credits || snapshot.credits.allowance <= 0) return
+  if (!snapshot.ok) return
+
+  // Alertas por límite de modelo alcanzado (credits.model_limits[].limit_reached),
+  // independientes de que haya créditos en el snapshot.
+  const reachedNow = (snapshot.modelLimits ?? []).filter((l) => l.limitReached).map((l) => l.model)
+  const rawModels = await orca.storage.get(MODEL_ALERT_KEY)
+  const prevModels = Array.isArray(rawModels) ? (rawModels as string[]) : []
+  const { next: nextModels, fired: firedModels } = modelLimitAlerts(reachedNow, prevModels)
+  await orca.storage.set(MODEL_ALERT_KEY, nextModels)
+  for (const model of firedModels) {
+    orca.log(`alerta límite de modelo alcanzado: ${model}`)
+    try {
+      await orca.host.call('notifications.show', {
+        title: `NaN Builders: límite alcanzado en ${model}`,
+        body: 'El modelo reporta limit_reached en /v1/usage; revisa el panel NaN Usage → Modelos.',
+      })
+    } catch (err) {
+      orca.log(`notifications.show falló: ${err instanceof Error ? err.message : String(err)}`)
+    }
+  }
+
+  if (!snapshot.credits || snapshot.credits.allowance <= 0) return
   const pct = Math.round((snapshot.credits.used / snapshot.credits.allowance) * 100)
   const raw = await orca.storage.get(ALERT_KEY)
   const prev: AlertState = isAlertState(raw) ? raw : { warned: false, critical: false }

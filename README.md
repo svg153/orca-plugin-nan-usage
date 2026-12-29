@@ -14,18 +14,24 @@ umbral y límites por modelo.
   consulta `GET /v1/usage` (ventana = mes actual) cada `refreshMinutes` y cachea el snapshot en su
   storage propio (`storage:own`). Los snapshots de error nunca cuentan como frescos.
 - **Alertas de umbral** (`notifications:show`): notificación nativa al cruzar `warnPercent` (70%)
-  y `criticalPercent` (90%); se rearman al bajar del umbral, no spamean.
+  y `criticalPercent` (90%); se rearman al bajar del umbral, no spamean. Además, **alerta por
+  límite de modelo alcanzado** (`credits.model_limits[].limit_reached`), una vez por modelo y
+  re-armada cuando deja de estar alcanzado.
 - **Panel lateral "NaN Usage"** (`ui: "html"`, página real con CSS sobre los tokens `--orca-*`):
   cabecera con el **isotipo oficial** de NaN, y tabs para meter más datos en menos espacio
   (mismo patrón que el pulse del `nan-cli` oficial):
-  - **Resumen**: donut SVG de créditos con degradado de marca (cian→magenta), cifras del periodo
-    y curva de área del ritmo diario.
+  - **Resumen**: donut SVG de créditos con degradado de marca (cian→magenta), cifras del periodo,
+    curva de área del ritmo diario y **proyección de gasto** (ritmo cr/día, % estimado al cierre,
+    días al cierre y días hasta agotar, con aviso si se pasa del 100%).
   - **Días**: **columnas apiladas** por día con un **color real por modelo** (rampa de marca
-    violeta/cian/magenta + verde/ámbar/azul/rojo/lime, «otros» en slate), leyenda y tooltip al
-    pasar el cursor o focar con teclado.
+    violeta/cian/magenta + verde/ámbar/azul/rojo/lime, «otros» en slate), leyenda **clicable para
+    aislar un modelo**, **selector de rango** (7/14/mes), tooltip al pasar el cursor o focar con
+    teclado y **export CSV** del desglose día×modelo (`orca.files.saveAs`).
   - **Modelos**: tabla con punto de color, barra de share, créditos/tokens/req + límites de la API.
   - **Clave**: input `password` + guardado en el secret store.
-  El frame HTML sí da color libre (a diferencia del runtime `components`, limitado a tonos).
+  Tabs accesibles (`role=tablist`) con persistencia en `localStorage` y navegación con teclado
+  (flechas / Home / End). El frame HTML sí da color libre (a diferencia del runtime `components`,
+  limitado a tonos).
 - **Clave en el secret store de Orca** (`secrets:own`): input `password` en el panel para guardar la
   API key cifrada; orden de búsqueda: secret store → `NAN_API_KEY` → `providers.json`.
 - **Comando** `NaN Usage: actualizar créditos` (paleta + item de barra): refresh forzado.
@@ -147,7 +153,7 @@ El logotipo y la marca pertenecen a NaN Builders / Helmcode; este plugin no es o
 | `src/protocol.ts` | contrato panel↔worker: `usage.get`, `usage.refresh`, `key.set`, `key.status`, evento `usage.changed` |
 | `src/worker.ts` | fetch `/v1/usage`, caché, `statusBar.update`, alertas, settings, `resolveKey` (secrets→env→providers.json), handlers |
 | `src/format.ts` | helpers puros (`fmtNum`, `statusText/Tone/Tooltip`, `percentOf`, `toneFor`, `crossingAlerts`, `rankModels`, `legendOf`, `daySegments`, `spark`) — sin `node:*` |
-| `src/view.ts` | helpers puros de la vista HTML (`colorsFor`, `stacksFor`, `areaPaths`, `donut`, `esc`) |
+| `src/view.ts` | helpers puros de la vista HTML (`colorsFor`, `stacksFor`, `areaPaths`, `donut`, `esc`, `projection`, `historyCsv`) |
 | `panel.html` + `src/ui.ts` | panel HTML/CSS (frame aislado) y su lógica contra `window.orca` |
 | `src/worker.test.ts`, `src/view.test.ts` | tests (worker + helpers de vista) |
 
