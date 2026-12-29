@@ -103,6 +103,10 @@ declare module 'orca' {
       input: { agent: string; model: string; prompt?: string }
       output: { ok: boolean; terminalId?: string; error?: string }
     }
+    /** Comparativa con el mes anterior y los 30 d previos (deltas de las KPIs). */
+    'usage.compare': {
+      output: { ok: boolean; prevMonthTokens?: number; prevMonthCredits?: number; prev30dTokens?: number }
+    }
   }
   interface PluginPanelEvents {
     /** Posted to every open panel whenever the snapshot changes. */

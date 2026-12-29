@@ -10,6 +10,7 @@ import {
   USE_CASE_LABEL, COST_REFERENCE, estimateBreakdown, estimateUsd, recommendFor,
   type UseCase, type RankedModel,
 } from './model-intel'
+import { initLang, setLang, getLang, t } from './i18n'
 
 type OrcaFrame = {
   plugin: {
@@ -31,6 +32,10 @@ let isolated: string | null = null
 let recoCase: UseCase = 'code'
 let filterCase: '' | UseCase = ''
 let sortBy: 'cost' | 'quality' | 'usage' = 'cost'
+let compare: { ok: boolean; prevMonthTokens?: number; prevMonthCredits?: number; prev30dTokens?: number } | null = null
+/** Estado de la multi-línea para el crosshair. */
+let mlSeries: Array<{ date: string; parts: Array<{ model: string; tokens: number }> }> = []
+let mlRanked: Array<[string, string]> = []
 
 const TABS = ['resumen', 'dias', 'tendencia', 'modelos', 'coste', 'clave']
 const KEY_LABEL: Record<string, string> = {
@@ -46,6 +51,13 @@ const fmtTok = (n: number): string => {
   return String(n)
 }
 const usd = (n: number): string => `$${n.toLocaleString('es-ES', { maximumFractionDigits: 0 })}`
+/** Badge de delta porcentual vs un periodo previo (verde si baja el gasto, rojo si sube). */
+function deltaBadge(cur: number | undefined, prev: number | undefined): string {
+  if (cur === undefined || prev === undefined || prev <= 0) return ''
+  const d = Math.round(((cur - prev) / prev) * 100)
+  const color = d <= 0 ? 'var(--ok)' : 'var(--danger)'
+  return ` <span class="u" style="color:${color}">${d >= 0 ? '+' : ''}${d}%</span>`
+}
 
 function setTab(id: string): void {
   for (const t of TABS) {
@@ -63,13 +75,13 @@ function renderHeader(): void {
   else b.classList.remove('show')
   $('keycallout').hidden = keySource !== 'none'
   $('refresh').disabled = busy
-  $('refresh').textContent = busy ? 'Actualizando…' : 'Actualizar'
+  $('refresh').textContent = busy ? t('refreshing') : t('refresh')
 }
 
 function renderResumen(): void {
   const s = snapshot
   $('kpi-total').innerHTML = `${fmtTok(s?.allTimeTokens ?? 0)} <span class="u">tokens</span>`
-  $('kpi-30d').innerHTML = `${fmtTok(windows?.d30?.totalTokens ?? 0)} <span class="u">tokens</span>`
+  $('kpi-30d').innerHTML = `${fmtTok(windows?.d30?.totalTokens ?? 0)} <span class="u">tokens</span>${deltaBadge(windows?.d30?.totalTokens, compare?.prev30dTokens)}`
   $('kpi-24h').innerHTML = `${fmtTok(windows?.h24?.totalTokens ?? 0)} <span class="u">tokens</span>`
 
   const rows = s?.byModel ?? []
@@ -104,6 +116,12 @@ function renderResumen(): void {
     const pr = projection(s.history ?? [], s.credits)
     $('cr-renew').textContent = `renueva en ${pr.daysLeft} d`
     $('cr-foot').textContent = `${fmtNum(s.credits.used)} / ${fmtNum(s.credits.allowance)} cr usados · quedan ${fmtNum(s.credits.remaining)} · periodo ${s.credits.periodStart} → ${s.credits.periodEnd}${s.credits.frozen ? ' · CONGELADO' : ''}`
+    const curTok = s.totals?.totalTokens ?? 0
+    const prevTok = compare?.prevMonthTokens
+    if (prevTok && prevTok > 0) {
+      const d = Math.round(((curTok - prevTok) / prevTok) * 100)
+      $('cr-foot').textContent += ` · ${t('vs.prev')}: ${d >= 0 ? '+' : ''}${d}% tokens`
+    }
   }
   const hist = s?.history ?? []
   const proj = $('proj')
@@ -160,6 +178,8 @@ function renderTendencia(): void {
   for (const d of series) for (const p of d.parts) totals.set(p.model, (totals.get(p.model) ?? 0) + p.tokens)
   const ranked = [...totals.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8)
   const colorOf = new Map(ranked.map(([m], i) => [m, ['#8b5cf6', '#06b6d4', '#d946ef', '#22c55e', '#f59e0b', '#3b82f6', '#ef4444', '#84cc16'][i]]))
+  mlSeries = series
+  mlRanked = ranked.map(([m]) => [m, colorOf.get(m) as string])
   $('ml-legend').innerHTML = ranked.map(([m, c]) => `<span class="item" style="cursor:default"><span class="swatch" style="background:${colorOf.get(m)}"></span>${esc(m)}</span>`).join('')
   const max = Math.max(...series.map((d) => Math.max(...d.parts.map((p) => p.tokens), 0)), 1)
   const W = 300, H = 150
@@ -173,7 +193,7 @@ function renderTendencia(): void {
     })
     svg += `<polyline fill="none" stroke="${colorOf.get(m)}" stroke-width="1.4" points="${pts.join(' ')}"/>`
   }
-  $('ml').innerHTML = svg
+  $('ml').innerHTML = svg + '<line id="ml-cross" x1="0" x2="0" y1="0" y2="150" stroke="var(--muted)" stroke-width="0.6" stroke-dasharray="3 3" visibility="hidden"/>'
   $('ml-x').innerHTML = series.map((d, i) => `<span>${i % 5 === 0 ? esc(d.date.slice(5)) : ''}</span>`).join('')
 }
 
@@ -185,7 +205,7 @@ function renderModelos(): void {
   const rows = intel.map(asRanked)
   const picks = recommendFor(recoCase, rows).slice(0, 3)
   $('reco').innerHTML = picks.map((p, i) =>
-    `<div class="pick"><span class="rank">#${i + 1}</span><div style="flex:1"><b>${esc(p.name)}</b> ${p.free ? '<span class="badge free">FREE</span>' : ''}<div class="why">${esc(p.blurb)} · ${p.effectiveCr !== null ? fmtNum(p.effectiveCr) + ' cr/1M observado' : p.blendCr !== null ? fmtNum(p.blendCr) + ' cr/1M blend' : 'rates n/d'} · tier ${p.tier}</div></div><button data-launch="${esc(p.id)}" title="Lanzar un agente ya configurado con este modelo">Lanzar</button></div>`
+    `<div class="pick"><span class="rank">#${i + 1}</span><div style="flex:1"><b>${esc(p.name)}</b> ${p.free ? '<span class="badge free">FREE</span>' : ''}<div class="why">${esc(p.blurb)} · ${p.effectiveCr !== null ? fmtNum(p.effectiveCr) + ' cr/1M observado' : p.blendCr !== null ? fmtNum(p.blendCr) + ' cr/1M blend' : 'rates n/d'} · tier ${p.tier}</div></div><button data-launch="${esc(p.id)}" title="Lanzar un agente ya configurado con este modelo">${esc(t('launch'))}</button></div>`
   ).join('') || '<div class="empty">Sin modelos para ese caso.</div>'
 
   let list = rows
@@ -237,6 +257,7 @@ async function refresh(): Promise<void> {
     snapshot = (await orca.plugin.request('usage.refresh', {}, { timeoutMs: 30_000 })) as NanUsageSnapshot
     windows = (await orca.plugin.request('usage.windows', {}, { timeoutMs: 60_000 })) as WindowsPayload
     intel = ((await orca.plugin.request('models.intel', {}, { timeoutMs: 30_000 })) as { rows: IntelRow[] }).rows
+    compare = (await orca.plugin.request('usage.compare', {}, { timeoutMs: 60_000 })) as typeof compare
   } catch (e) {
     snapshot = { ok: false, error: e instanceof Error ? e.message : String(e), fetchedAt: new Date().toISOString() }
   } finally { busy = false; render() }
@@ -263,6 +284,9 @@ function showTip(seg: HTMLElement, x: number, y: number): void {
 const hideTip = (): void => { tip.style.display = 'none' }
 
 function wire(): void {
+  initLang()
+  $<HTMLSelectElement>('lang').value = getLang()
+  $<HTMLSelectElement>('lang').addEventListener('change', (e) => { setLang((e.target as HTMLSelectElement).value as 'es' | 'en'); render() })
   for (const t of TABS) $(`tab-${t}`).addEventListener('click', () => setTab(t))
   let saved = 'resumen'
   try { saved = localStorage.getItem('nanusage.tab') ?? 'resumen' } catch { /* noop */ }
@@ -339,6 +363,27 @@ function wire(): void {
   chart.addEventListener('focusin', (e) => { const s = (e.target as HTMLElement).closest('.seg') as HTMLElement | null; if (s) { const r = s.getBoundingClientRect(); showTip(s, r.left + r.width / 2, r.top) } })
   chart.addEventListener('focusout', hideTip)
 
+  // Crosshair sobre la multi-línea: línea vertical + tooltip con los valores del día.
+  const ml = $('ml')
+  ml.addEventListener('mousemove', (e) => {
+    if (mlSeries.length === 0) return
+    const r = ml.getBoundingClientRect()
+    const frac = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width))
+    const idx = Math.round(frac * (mlSeries.length - 1))
+    const day = mlSeries[idx]
+    const cross = document.getElementById('ml-cross')
+    if (cross) { const x = (mlSeries.length > 1 ? (idx / (mlSeries.length - 1)) * 300 : 150); cross.setAttribute('x1', String(x)); cross.setAttribute('x2', String(x)); cross.setAttribute('visibility', 'visible') }
+    const rows = mlRanked.map(([m, c]) => {
+      const p = day.parts.find((q) => q.model === m)
+      return `<div class="r"><span class="swatch" style="background:${c}"></span>${esc(m)} · <b>${fmtTok(p ? p.tokens : 0)}</b></div>`
+    }).join('')
+    tip.innerHTML = `<div class="t">${esc(day.date)}</div>${rows}`
+    tip.style.display = 'block'
+    tip.style.left = `${Math.min(Math.max(10, e.clientX + 12), window.innerWidth - tip.offsetWidth - 10)}px`
+    tip.style.top = `${Math.max(10, e.clientY - 60)}px`
+  })
+  ml.addEventListener('mouseleave', () => { hideTip(); const c = document.getElementById('ml-cross'); if (c) c.setAttribute('visibility', 'hidden') })
+
   orca.plugin.on('usage.changed', (p) => { snapshot = (p as { snapshot: NanUsageSnapshot }).snapshot; render() })
 }
 
@@ -348,6 +393,7 @@ async function init(): Promise<void> {
   try { keySource = ((await orca.plugin.request('key.status', {}, { timeoutMs: 10_000 })) as { source: string }).source } catch { keySource = null }
   try { windows = (await orca.plugin.request('usage.windows', {}, { timeoutMs: 60_000 })) as WindowsPayload } catch { windows = null }
   try { intel = ((await orca.plugin.request('models.intel', {}, { timeoutMs: 30_000 })) as { rows: IntelRow[] }).rows } catch { intel = [] }
+  try { compare = (await orca.plugin.request('usage.compare', {}, { timeoutMs: 60_000 })) as typeof compare } catch { compare = null }
   render()
 }
 void init()
