@@ -1,123 +1,137 @@
-// Lógica del panel HTML (frame aislado de Orca). Habla con el worker vía window.orca.plugin
-// y pinta el dashboard con los helpers puros de view.ts. Sin red propia (CSP del frame).
+// Lógica del panel HTML (frame aislado de Orca): dashboard al design system oficial de NaN
+// (KPIs, breakdown de cache, credits-by-model, multi-línea, inteligencia de modelos, cost-comparison).
+// Habla con el worker vía window.orca.plugin; sin red propia (CSP del frame).
 import { fmtNum, percentOf } from './format'
-import type { NanUsageSnapshot } from './protocol'
-import { areaPaths, colorsFor, donut, esc, stacksFor, OTHER_COLOR, projection, historyCsv } from './view'
+import type { NanUsageSnapshot, IntelRow, WindowsPayload } from './protocol'
+import {
+  colorsFor, donut, esc, stacksFor, OTHER_COLOR, projection, historyCsv,
+} from './view'
+import {
+  USE_CASE_LABEL, COST_REFERENCE, estimateBreakdown, estimateUsd, recommendFor,
+  type UseCase, type RankedModel,
+} from './model-intel'
 
 type OrcaFrame = {
   plugin: {
     request(name: string, input?: unknown, opts?: { timeoutMs?: number }): Promise<unknown>
     on(event: string, cb: (payload: unknown) => void): { dispose(): void }
   }
-  files?: {
-    saveAs(opts: { suggestedName: string; mimeType: string; data: ArrayBuffer }): Promise<{ status: string }>
-  }
+  files?: { saveAs(o: { suggestedName: string; mimeType: string; data: ArrayBuffer }): Promise<{ status: string }> }
 }
 const orca = (window as unknown as { orca: OrcaFrame }).orca
-
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T
 
 let snapshot: NanUsageSnapshot | null = null
+let windows: WindowsPayload | null = null
+let intel: IntelRow[] = []
 let keySource: string | null = null
 let busy = false
-/** Rango de días en la tab Días: 7 | 14 | 0 (= todo el mes disponible). */
 let rangeDays = 14
-/** Modelo aislado al pulsar su leyenda; null = todos. */
 let isolated: string | null = null
+let recoCase: UseCase = 'code'
+let filterCase: '' | UseCase = ''
+let sortBy: 'cost' | 'quality' | 'usage' = 'cost'
 
+const TABS = ['resumen', 'dias', 'tendencia', 'modelos', 'coste', 'clave']
 const KEY_LABEL: Record<string, string> = {
   secret: 'secret store del plugin (secrets:own)',
   env: 'variable de entorno NAN_API_KEY',
   'providers.json': '~/.copilot/providers.json (BYOK Copilot CLI)',
   none: 'ninguna — guárdala abajo',
 }
+const fmtTok = (n: number): string => {
+  if (n >= 1e9) return `${(n / 1e9).toFixed(1)}B`
+  if (n >= 1e6) return `${(n / 1e6).toFixed(1)}M`
+  if (n >= 1e3) return `${(n / 1e3).toFixed(1)}K`
+  return String(n)
+}
+const usd = (n: number): string => `$${n.toLocaleString('es-ES', { maximumFractionDigits: 0 })}`
 
 function setTab(id: string): void {
-  for (const t of ['resumen', 'dias', 'modelos', 'clave']) {
+  for (const t of TABS) {
     const on = t === id
     $(`tab-${t}`).setAttribute('aria-selected', String(on))
     $(`pan-${t}`).hidden = !on
   }
-  try {
-    localStorage.setItem('nanusage.tab', id)
-  } catch {
-    // storage del frame no disponible: la tab no persiste, no es crítico.
-  }
+  try { localStorage.setItem('nanusage.tab', id) } catch { /* sin storage */ }
 }
 
 function renderHeader(): void {
-  const dot = $('dot')
-  dot.className = 'dot' + (snapshot ? (snapshot.ok ? ' ok' : ' err') : '')
-  const banner = $('banner')
-  if (snapshot && !snapshot.ok) {
-    banner.textContent = snapshot.error ?? 'Error desconocido'
-    banner.classList.add('show')
-  } else {
-    banner.classList.remove('show')
-  }
-  $('keycallout').hidden = !(keySource === 'none')
+  $('dot').className = 'dot' + (snapshot ? (snapshot.ok ? ' ok' : ' err') : '')
+  const b = $('banner')
+  if (snapshot && !snapshot.ok) { b.textContent = snapshot.error ?? 'Error desconocido'; b.classList.add('show') }
+  else b.classList.remove('show')
+  $('keycallout').hidden = keySource !== 'none'
   $('refresh').disabled = busy
   $('refresh').textContent = busy ? 'Actualizando…' : 'Actualizar'
 }
 
 function renderResumen(): void {
   const s = snapshot
+  $('kpi-total').innerHTML = `${fmtTok(s?.allTimeTokens ?? 0)} <span class="u">tokens</span>`
+  $('kpi-30d').innerHTML = `${fmtTok(windows?.d30?.totalTokens ?? 0)} <span class="u">tokens</span>`
+  $('kpi-24h').innerHTML = `${fmtTok(windows?.h24?.totalTokens ?? 0)} <span class="u">tokens</span>`
+
+  const rows = s?.byModel ?? []
+  const bd = estimateBreakdown(rows)
+  const hit = bd.cacheHitRate === null ? null : Math.round(bd.cacheHitRate * 100)
+  $('bd-range').textContent = s?.credits ? `${s.credits.periodStart} → ${s.credits.periodEnd}` : ''
+  $('breakdown').innerHTML = `
+    <div class="cell"><div class="k">Cache hit rate</div><div class="v">${hit === null ? '—' : hit + '%'}</div><div class="s">input desde cache</div></div>
+    <div class="cell"><div class="k"><span class="swatch" style="background:#8b5cf6"></span>New input</div><div class="v">${fmtNum(bd.newInputCr)}</div><div class="s">créditos (est.)</div></div>
+    <div class="cell"><div class="k"><span class="swatch" style="background:#06b6d4"></span>From cache</div><div class="v">${fmtNum(bd.cacheCr)}</div><div class="s">créditos (est.)</div></div>
+    <div class="cell"><div class="k"><span class="swatch" style="background:#f59e0b"></span>Responses</div><div class="v">${fmtNum(bd.responseCr)}</div><div class="s">créditos (est.)</div></div>`
+  const tot = bd.newInputCr + bd.cacheCr + bd.responseCr || 1
+  $('bd-bar').innerHTML = `
+    <i style="width:${(bd.newInputCr / tot) * 100}%;background:#8b5cf6"></i>
+    <i style="width:${(bd.cacheCr / tot) * 100}%;background:#06b6d4"></i>
+    <i style="width:${(bd.responseCr / tot) * 100}%;background:#f59e0b"></i>`
+
   const pct = percentOf(s)
   $('pct').textContent = pct === null ? '—' : `${pct}%`
-  const { circumference, dash } = donut(pct ?? 0, 48)
+  const { circumference, dash } = donut(pct ?? 0, 50)
   $('arc').setAttribute('stroke-dasharray', `${dash.toFixed(2)} ${(circumference - dash).toFixed(2)}`)
-
-  const kv = $('kv')
-  if (!s?.credits) {
-    kv.innerHTML = '<div class="empty">Cargando…</div>'
-  } else {
-    const c = s.credits
-    kv.innerHTML = `
-      <div class="row"><span class="muted">Usados</span><b>${fmtNum(c.used)} cr</b></div>
-      <div class="row"><span class="muted">Quedan</span><b>${fmtNum(c.remaining)} cr</b></div>
-      <div class="row"><span class="muted">Allowance</span><b>${fmtNum(c.allowance)} cr</b></div>
-      <div class="row xs muted"><span>Periodo</span><span>${esc(c.periodStart)} → ${esc(c.periodEnd)}${c.frozen ? ' · CONGELADO' : ''}</span></div>
-      ${s.totals ? `<div class="row xs muted"><span>Ventana</span><span>${fmtNum(s.totals.totalTokens)} tok · ${s.totals.apiRequests.toLocaleString('es-ES')} req</span></div>` : ''}
-      <div class="row xs muted"><span>Actualizado</span><span>${new Date(s.fetchedAt).toLocaleTimeString()}</span></div>`
+  const colors = colorsFor(s?.history ?? [])
+  $('cr-models').innerHTML = rows.slice(0, 6).map((m) => {
+    const intelRow = intel.find((i) => i.id === m.model)
+    const badges =
+      (intelRow?.free ? '<span class="badge free">FREE</span>' : '') +
+      (intelRow?.zdr ? '<span class="badge zdr">ZDR</span>' : '') +
+      (intelRow?.ext ? '<span class="badge ext">EXT</span>' : '')
+    return `<div class="mrow"><div class="nm"><span class="swatch" style="background:${colors.get(m.model) ?? OTHER_COLOR}"></span><span class="t">${esc(m.model)}</span>${badges}</div><span class="val">${fmtNum(m.credits)} cr</span></div>`
+  }).join('') || '<div class="empty">Sin datos por modelo.</div>'
+  if (s?.credits) {
+    const pr = projection(s.history ?? [], s.credits)
+    $('cr-renew').textContent = `renueva en ${pr.daysLeft} d`
+    $('cr-foot').textContent = `${fmtNum(s.credits.used)} / ${fmtNum(s.credits.allowance)} cr usados · quedan ${fmtNum(s.credits.remaining)} · periodo ${s.credits.periodStart} → ${s.credits.periodEnd}${s.credits.frozen ? ' · CONGELADO' : ''}`
   }
-
   const hist = s?.history ?? []
-  const { line, area } = areaPaths(hist.map((h) => h.credits), 300, 56)
-  $('area-line').setAttribute('d', line)
-  $('area-fill').setAttribute('d', area)
-  $('area-range').textContent = hist.length ? `${hist[0].date.slice(5)} → ${hist[hist.length - 1].date.slice(5)}` : ''
-
   const proj = $('proj')
   if (s?.credits && hist.length > 0) {
     const pr = projection(hist, s.credits)
     const hot = pr.projectedPct !== null && pr.projectedPct >= 100
     const warm = pr.projectedPct !== null && pr.projectedPct >= 85 && !hot
     proj.innerHTML = `
-      <div class="cell"><div class="v">${fmtNum(pr.dailyAvg)}</div><div class="k">cr/día (ritmo)</div></div>
-      <div class="cell ${hot ? 'hot' : warm ? 'warm' : ''}"><div class="v">${pr.projectedPct === null ? '—' : pr.projectedPct + '%'}</div><div class="k">al cierre (~${fmtNum(pr.projectedEnd)} cr)</div></div>
+      <div class="cell"><div class="v">${fmtNum(pr.dailyAvg)}</div><div class="k">cr/día</div></div>
+      <div class="cell ${hot ? 'hot' : warm ? 'warm' : ''}"><div class="v">${pr.projectedPct === null ? '—' : pr.projectedPct + '%'}</div><div class="k">al cierre</div></div>
       <div class="cell"><div class="v">${pr.daysLeft}</div><div class="k">días al cierre</div></div>
       <div class="cell ${pr.exhaustInDays !== null && pr.exhaustInDays <= pr.daysLeft ? 'hot' : ''}"><div class="v">${pr.exhaustInDays === null ? '∞' : pr.exhaustInDays + ' d'}</div><div class="k">hasta agotar</div></div>`
-  } else {
-    proj.innerHTML = ''
-  }
+  } else proj.innerHTML = '<div class="empty">Sin histórico para proyectar.</div>'
 }
 
-/** Historia visible en Días según rango y modelo aislado. */
 function visibleHistory(): NanUsageSnapshot['history'] {
   let hist = snapshot?.history ?? []
   if (rangeDays > 0) hist = hist.slice(-rangeDays)
   if (isolated) {
     const top = new Set(colorsFor(snapshot?.history ?? []).keys())
-    hist = hist
-      .map((d) => {
-        if (isolated === 'otros') {
-          const rest = (d.parts ?? []).filter((p) => !top.has(p.model)).reduce((a, p) => a + p.credits, 0)
-          return { date: d.date, credits: rest, parts: rest > 0 ? [{ model: 'otros', credits: rest }] : [] }
-        }
-        const p = (d.parts ?? []).find((x) => x.model === isolated)
-        return { date: d.date, credits: p ? p.credits : 0, parts: p ? [p] : [] }
-      })
-      .filter((d) => d.credits > 0)
+    hist = hist.map((d) => {
+      if (isolated === 'otros') {
+        const rest = (d.parts ?? []).filter((p) => !top.has(p.model)).reduce((a, p) => a + p.credits, 0)
+        return { date: d.date, credits: rest, parts: rest > 0 ? [{ model: 'otros', credits: rest }] : [] }
+      }
+      const p = (d.parts ?? []).find((x) => x.model === isolated)
+      return { date: d.date, credits: p ? p.credits : 0, parts: p ? [p] : [] }
+    }).filter((d) => d.credits > 0)
   }
   return hist
 }
@@ -126,72 +140,87 @@ function renderDias(): void {
   const hist = visibleHistory()
   const colors = colorsFor(snapshot?.history ?? [])
   const stacks = stacksFor(hist, colors)
-
-  const legend = $('legend')
-  const entries = [...colors.entries()]
-  legend.innerHTML =
-    entries
-      .map(([m, c]) => {
-        const active = isolated === m
-        const dim = isolated !== null && !active
-        return `<button class="item${dim ? ' dim' : ''}" data-model="${esc(m)}" aria-pressed="${active}" title="Aislar ${esc(m)}"><span class="swatch" style="background:${c}"></span>${esc(m)}</button>`
-      })
-      .join('') +
-    `<button class="item${isolated !== null && isolated !== 'otros' ? ' dim' : ''}" data-model="otros" aria-pressed="${isolated === 'otros'}" title="Aislar el resto"><span class="swatch" style="background:${OTHER_COLOR}"></span>otros</button>`
-
-  const chart = $('chart')
-  chart.innerHTML = stacks
-    .map(
-      (d) => `<div class="colwrap"><div class="col" style="height:${d.heightPct.toFixed(1)}%" data-date="${esc(d.date)}" data-total="${d.total}">` +
-        d.segs
-          .map(
-            (g) =>
-              `<div class="seg" tabindex="0" style="height:${g.sharePct.toFixed(1)}%;background:${g.color}" data-model="${esc(g.model)}" data-credits="${g.credits}" data-date="${esc(d.date)}" aria-label="${esc(g.model)} ${fmtNum(g.credits)} créditos el ${esc(d.date)}"></div>`,
-          )
-          .join('') +
-        '</div></div>',
-    )
-    .join('')
-
+  $('legend').innerHTML =
+    [...colors.entries()].map(([m, c]) => {
+      const active = isolated === m
+      const dim = isolated !== null && !active
+      return `<button class="item${dim ? ' dim' : ''}" data-model="${esc(m)}" aria-pressed="${active}"><span class="swatch" style="background:${c}"></span>${esc(m)}</button>`
+    }).join('') +
+    `<button class="item${isolated !== null && isolated !== 'otros' ? ' dim' : ''}" data-model="otros" aria-pressed="${isolated === 'otros'}"><span class="swatch" style="background:${OTHER_COLOR}"></span>otros</button>`
+  $('chart').innerHTML = stacks.map((d) =>
+    `<div class="colwrap"><div class="col" style="height:${d.heightPct.toFixed(1)}%">` +
+    d.segs.map((g) => `<div class="seg" tabindex="0" style="height:${g.sharePct.toFixed(1)}%;background:${g.color}" data-model="${esc(g.model)}" data-credits="${g.credits}" data-date="${esc(d.date)}" aria-label="${esc(g.model)} ${fmtNum(g.credits)} cr ${esc(d.date)}"></div>`).join('') +
+    '</div></div>').join('')
   $('xlabels').innerHTML = stacks.map((d, i) => `<span>${i % 2 === 0 ? esc(d.date.slice(5)) : ''}</span>`).join('')
 }
 
-function renderModelos(): void {
-  const s = snapshot
-  const colors = colorsFor(s?.history ?? [])
-  const rows = s?.byModel ?? []
-  const totalCr = rows.reduce((a, m) => a + m.credits, 0) || 1
-  $('models').innerHTML = rows
-    .slice(0, 14)
-    .map((m) => {
-      const color = colors.get(m.model) ?? OTHER_COLOR
-      const share = (m.credits / totalCr) * 100
-      return `<tr>
-        <td><div class="mname"><span class="swatch" style="background:${color}"></span><span>${esc(m.model)}</span></div>
-            <div class="share"><i style="width:${share.toFixed(1)}%;background:${color}"></i></div></td>
-        <td class="num">${fmtNum(m.credits)}</td>
-        <td class="num">${fmtNum(m.totalTokens)}</td>
-        <td class="num">${m.apiRequests.toLocaleString('es-ES')}</td>
-      </tr>`
+function renderTendencia(): void {
+  const series = windows?.series ?? []
+  const totals = new Map<string, number>()
+  for (const d of series) for (const p of d.parts) totals.set(p.model, (totals.get(p.model) ?? 0) + p.tokens)
+  const ranked = [...totals.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8)
+  const colorOf = new Map(ranked.map(([m], i) => [m, ['#8b5cf6', '#06b6d4', '#d946ef', '#22c55e', '#f59e0b', '#3b82f6', '#ef4444', '#84cc16'][i]]))
+  $('ml-legend').innerHTML = ranked.map(([m, c]) => `<span class="item" style="cursor:default"><span class="swatch" style="background:${colorOf.get(m)}"></span>${esc(m)}</span>`).join('')
+  const max = Math.max(...series.map((d) => Math.max(...d.parts.map((p) => p.tokens), 0)), 1)
+  const W = 300, H = 150
+  const x = (i: number) => (series.length > 1 ? (i / (series.length - 1)) * W : W / 2)
+  const y = (v: number) => H - (v / max) * (H - 6) - 3
+  let svg = ''
+  for (const [m] of ranked) {
+    const pts = series.map((d, i) => {
+      const p = d.parts.find((q) => q.model === m)
+      return `${x(i).toFixed(1)},${y(p ? p.tokens : 0).toFixed(1)}`
     })
-    .join('') || '<tr><td colspan="4" class="empty">Sin desglose por modelo.</td></tr>'
+    svg += `<polyline fill="none" stroke="${colorOf.get(m)}" stroke-width="1.4" points="${pts.join(' ')}"/>`
+  }
+  $('ml').innerHTML = svg
+  $('ml-x').innerHTML = series.map((d, i) => `<span>${i % 5 === 0 ? esc(d.date.slice(5)) : ''}</span>`).join('')
+}
 
-  const limits = s?.modelLimits ?? []
-  const active = limits.filter((l) => l.limitReached || l.limitCredits !== null)
-  $('limits').innerHTML =
-    limits.length === 0
-      ? 'La API no reporta límites por modelo en este snapshot.'
-      : active.length === 0
-        ? 'Sin límites activos por modelo (nan los trackea).'
-        : active
-            .map(
-              (l) =>
-                `<div class="row" style="display:flex;justify-content:space-between;gap:8px;padding:3px 0">
-                   <span>${esc(l.model)}</span>
-                   <span class="mono">${fmtNum(l.usedCredits)} cr${l.limitCredits !== null ? ` / ${fmtNum(l.limitCredits)}` : ' · sin límite'}${l.limitReached ? ' · LÍMITE' : ''}</span>
-                 </div>`,
-            )
-            .join('')
+function asRanked(r: IntelRow): RankedModel {
+  return { ...r, useCases: r.useCases as UseCase[], tier: r.tier as 1 | 2 | 3 | 4 }
+}
+
+function renderModelos(): void {
+  const rows = intel.map(asRanked)
+  const picks = recommendFor(recoCase, rows).slice(0, 3)
+  $('reco').innerHTML = picks.map((p, i) =>
+    `<div class="pick"><span class="rank">#${i + 1}</span><div><b>${esc(p.name)}</b> ${p.free ? '<span class="badge free">FREE</span>' : ''}<div class="why">${esc(p.blurb)} · ${p.effectiveCr !== null ? fmtNum(p.effectiveCr) + ' cr/1M observado' : p.blendCr !== null ? fmtNum(p.blendCr) + ' cr/1M blend' : 'rates n/d'} · tier ${p.tier}</div></div></div>`
+  ).join('') || '<div class="empty">Sin modelos para ese caso.</div>'
+
+  let list = rows
+  if (filterCase) list = list.filter((r) => r.useCases.includes(filterCase))
+  list = [...list].sort((a, b) => {
+    if (sortBy === 'usage') return b.usedCredits - a.usedCredits
+    if (sortBy === 'quality') return a.tier - b.tier || (a.effectiveCr ?? 1e9) - (b.effectiveCr ?? 1e9)
+    const ca = a.free ? -1 : (a.effectiveCr ?? a.blendCr ?? 1e9)
+    const cb = b.free ? -1 : (b.effectiveCr ?? b.blendCr ?? 1e9)
+    return ca - cb
+  })
+  $('intel').innerHTML = list.map((r) => {
+    const badges = (r.free ? '<span class="badge free">FREE</span>' : '') + (r.zdr ? '<span class="badge zdr">ZDR</span>' : '') + (r.ext ? '<span class="badge ext">EXT</span>' : '')
+    const cost = r.free ? '0' : r.effectiveCr !== null ? fmtNum(r.effectiveCr) : r.blendCr !== null ? `~${fmtNum(r.blendCr)}` : 'n/d'
+    return `<tr>
+      <td><div class="mrow" style="border:none;padding:0"><div class="nm"><span class="t">${esc(r.name)}</span>${badges}</div></div>
+          <div class="chips">${r.useCases.map((u) => `<span class="chip">${esc(USE_CASE_LABEL[u as UseCase] ?? u)}</span>`).join('')}</div></td>
+      <td class="xs muted">${r.vision ? '👁' : ''}${r.reasoning ? '🧠' : ''}${r.tools ? '🔧' : ''}</td>
+      <td class="num">${cost}</td>
+      <td class="num">${fmtNum(r.usedCredits)}</td>
+      <td class="num">${r.contextWindow ? fmtTok(r.contextWindow) : '—'}</td>
+    </tr>`
+  }).join('') || '<tr><td colspan="5" class="empty">Sin modelos.</td></tr>'
+}
+
+function renderCoste(): void {
+  const monthPrompt = (snapshot?.byModel ?? []).reduce((a, m) => a + m.promptTokens, 0)
+  const monthComp = (snapshot?.byModel ?? []).reduce((a, m) => a + m.completionTokens, 0)
+  const w = windows
+  $('cost').innerHTML = COST_REFERENCE.map((c) => {
+    const h24 = w?.h24 ? estimateUsd(w.h24.promptTokens, w.h24.completionTokens, c.inputUsd, c.outputUsd) : 0
+    const d30 = w?.d30 ? estimateUsd(w.d30.promptTokens, w.d30.completionTokens, c.inputUsd, c.outputUsd) : 0
+    const mes = estimateUsd(monthPrompt, monthComp, c.inputUsd, c.outputUsd)
+    return `<tr><td>${esc(c.model)} <span class="xs muted">${esc(c.provider)}</span></td><td class="num">${usd(h24)}</td><td class="num">${usd(d30)}</td><td class="num"><b>${usd(mes)}</b></td></tr>`
+  }).join('')
 }
 
 function renderClave(): void {
@@ -199,95 +228,57 @@ function renderClave(): void {
 }
 
 function render(): void {
-  renderHeader()
-  renderResumen()
-  renderDias()
-  renderModelos()
-  renderClave()
+  renderHeader(); renderResumen(); renderDias(); renderTendencia(); renderModelos(); renderCoste(); renderClave()
 }
 
 async function refresh(): Promise<void> {
-  busy = true
-  renderHeader()
+  busy = true; renderHeader()
   try {
     snapshot = (await orca.plugin.request('usage.refresh', {}, { timeoutMs: 30_000 })) as NanUsageSnapshot
+    windows = (await orca.plugin.request('usage.windows', {}, { timeoutMs: 60_000 })) as WindowsPayload
+    intel = ((await orca.plugin.request('models.intel', {}, { timeoutMs: 30_000 })) as { rows: IntelRow[] }).rows
   } catch (e) {
     snapshot = { ok: false, error: e instanceof Error ? e.message : String(e), fetchedAt: new Date().toISOString() }
-  } finally {
-    busy = false
-    render()
-  }
+  } finally { busy = false; render() }
 }
 
 async function saveKey(): Promise<void> {
   const input = $<HTMLInputElement>('keyinput')
   const value = input.value.trim()
   if (!value) return
-  const answer = (await orca.plugin.request('key.set', { value }, { timeoutMs: 15_000 })) as {
-    ok: boolean
-    source: string
-    error?: string
-  }
-  keySource = answer.source
+  const a = (await orca.plugin.request('key.set', { value }, { timeoutMs: 15_000 })) as { ok: boolean; source: string; error?: string }
+  keySource = a.source
   const err = $('keyerr')
-  if (answer.error) {
-    err.textContent = answer.error
-    err.hidden = false
-  } else {
-    err.hidden = true
-    input.value = ''
-  }
+  if (a.error) { err.textContent = a.error; err.hidden = false } else { err.hidden = true; input.value = '' }
   render()
 }
 
-/* Tooltip flotante para los segmentos de las columnas. */
 const tip = $('tip')
 function showTip(seg: HTMLElement, x: number, y: number): void {
-  const model = seg.dataset.model ?? ''
-  const credits = Number(seg.dataset.credits ?? 0)
-  const date = seg.dataset.date ?? ''
-  tip.innerHTML = `<div class="t">${esc(date)}</div><div class="r"><span class="swatch" style="background:${seg.style.background}"></span>${esc(model)} · <b>${fmtNum(credits)} cr</b></div>`
+  tip.innerHTML = `<div class="t">${esc(seg.dataset.date ?? '')}</div><div class="r"><span class="swatch" style="background:${seg.style.background}"></span>${esc(seg.dataset.model ?? '')} · <b>${fmtNum(Number(seg.dataset.credits ?? 0))} cr</b></div>`
   tip.style.display = 'block'
-  const pad = 10
-  const w = tip.offsetWidth
-  const left = Math.min(Math.max(pad, x + 12), window.innerWidth - w - pad)
-  tip.style.left = `${left}px`
-  tip.style.top = `${Math.max(pad, y - 40)}px`
+  const left = Math.min(Math.max(10, x + 12), window.innerWidth - tip.offsetWidth - 10)
+  tip.style.left = `${left}px`; tip.style.top = `${Math.max(10, y - 40)}px`
 }
-function hideTip(): void {
-  tip.style.display = 'none'
-}
+const hideTip = (): void => { tip.style.display = 'none' }
 
 function wire(): void {
-  for (const t of ['resumen', 'dias', 'modelos', 'clave']) {
-    $(`tab-${t}`).addEventListener('click', () => setTab(t))
-  }
+  for (const t of TABS) $(`tab-${t}`).addEventListener('click', () => setTab(t))
   let saved = 'resumen'
-  try {
-    saved = localStorage.getItem('nanusage.tab') ?? 'resumen'
-  } catch {
-    // sin storage: tab por defecto.
-  }
-  setTab(['resumen', 'dias', 'modelos', 'clave'].includes(saved) ? saved : 'resumen')
+  try { saved = localStorage.getItem('nanusage.tab') ?? 'resumen' } catch { /* noop */ }
+  setTab(TABS.includes(saved) ? saved : 'resumen')
 
   $('refresh').addEventListener('click', () => void refresh())
   $('keysave').addEventListener('click', () => void saveKey())
-  $<HTMLInputElement>('keyinput').addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') void saveKey()
-  })
+  $<HTMLInputElement>('keyinput').addEventListener('keydown', (e) => { if (e.key === 'Enter') void saveKey() })
 
-  // Rangos de días.
   $('ranges').addEventListener('click', (e) => {
     const btn = (e.target as HTMLElement).closest('button[data-range]') as HTMLElement | null
     if (!btn) return
     rangeDays = Number(btn.dataset.range)
-    for (const b of Array.from($('ranges').querySelectorAll('button'))) {
-      b.setAttribute('aria-pressed', String(b === btn))
-    }
+    for (const b of Array.from($('ranges').querySelectorAll('button'))) b.setAttribute('aria-pressed', String(b === btn))
     renderDias()
   })
-
-  // Leyenda: aislar / restaurar modelo.
   $('legend').addEventListener('click', (e) => {
     const item = (e.target as HTMLElement).closest('button[data-model]') as HTMLElement | null
     if (!item) return
@@ -295,75 +286,51 @@ function wire(): void {
     isolated = isolated === m ? null : m
     renderDias()
   })
-
-  // Export CSV del desglose visible (necesita click; solo desktop).
   const exportBtn = $('export')
   if (!orca.files) exportBtn.disabled = true
   exportBtn.addEventListener('click', () => {
     if (!orca.files) return
-    const csv = historyCsv(visibleHistory())
-    const data = new TextEncoder().encode(csv).buffer as ArrayBuffer
-    void orca.files
-      .saveAs({ suggestedName: 'nan-usage.csv', mimeType: 'text/csv', data })
-      .catch(() => undefined)
+    const data = new TextEncoder().encode(historyCsv(visibleHistory())).buffer as ArrayBuffer
+    void orca.files.saveAs({ suggestedName: 'nan-usage.csv', mimeType: 'text/csv', data }).catch(() => undefined)
   })
 
-  // Tabs navegables con teclado (flechas / Home / End).
+  const caseOpts = Object.entries(USE_CASE_LABEL).map(([v, l]) => `<option value="${v}">${esc(l)}</option>`).join('')
+  $<HTMLSelectElement>('reco-case').innerHTML = caseOpts
+  $<HTMLSelectElement>('reco-case').value = recoCase
+  $<HTMLSelectElement>('reco-case').addEventListener('change', (e) => { recoCase = (e.target as HTMLSelectElement).value as UseCase; renderModelos() })
+  $<HTMLSelectElement>('filter-case').innerHTML = `<option value="">Todos los casos</option>` + caseOpts
+  $<HTMLSelectElement>('filter-case').addEventListener('change', (e) => { filterCase = (e.target as HTMLSelectElement).value as '' | UseCase; renderModelos() })
+  $<HTMLSelectElement>('sort-by').addEventListener('change', (e) => { sortBy = (e.target as HTMLSelectElement).value as 'cost' | 'quality' | 'usage'; renderModelos() })
+
   const tablist = document.querySelector('.tabs') as HTMLElement
-  const order = ['resumen', 'dias', 'modelos', 'clave']
   tablist.addEventListener('keydown', (e) => {
-    const idx = order.findIndex((t) => $(`tab-${t}`) === document.activeElement)
+    const idx = TABS.findIndex((t) => $(`tab-${t}`) === document.activeElement)
     if (idx < 0) return
     let next = idx
-    if (e.key === 'ArrowRight') next = (idx + 1) % order.length
-    else if (e.key === 'ArrowLeft') next = (idx - 1 + order.length) % order.length
+    if (e.key === 'ArrowRight') next = (idx + 1) % TABS.length
+    else if (e.key === 'ArrowLeft') next = (idx - 1 + TABS.length) % TABS.length
     else if (e.key === 'Home') next = 0
-    else if (e.key === 'End') next = order.length - 1
+    else if (e.key === 'End') next = TABS.length - 1
     else return
-    e.preventDefault()
-    setTab(order[next])
-    $(`tab-${order[next]}`).focus()
+    e.preventDefault(); setTab(TABS[next]); $(`tab-${TABS[next]}`).focus()
   })
 
   const chart = $('chart')
-  chart.addEventListener('mouseover', (e) => {
-    const seg = (e.target as HTMLElement).closest('.seg') as HTMLElement | null
-    if (seg) showTip(seg, (e as MouseEvent).clientX, (e as MouseEvent).clientY)
-  })
-  chart.addEventListener('mousemove', (e) => {
-    const seg = (e.target as HTMLElement).closest('.seg') as HTMLElement | null
-    if (seg) showTip(seg, (e as MouseEvent).clientX, (e as MouseEvent).clientY)
-    else hideTip()
-  })
+  chart.addEventListener('mouseover', (e) => { const s = (e.target as HTMLElement).closest('.seg') as HTMLElement | null; if (s) showTip(s, (e as MouseEvent).clientX, (e as MouseEvent).clientY) })
+  chart.addEventListener('mousemove', (e) => { const s = (e.target as HTMLElement).closest('.seg') as HTMLElement | null; if (s) showTip(s, (e as MouseEvent).clientX, (e as MouseEvent).clientY); else hideTip() })
   chart.addEventListener('mouseleave', hideTip)
-  chart.addEventListener('focusin', (e) => {
-    const seg = (e.target as HTMLElement).closest('.seg') as HTMLElement | null
-    if (seg) {
-      const r = seg.getBoundingClientRect()
-      showTip(seg, r.left + r.width / 2, r.top)
-    }
-  })
+  chart.addEventListener('focusin', (e) => { const s = (e.target as HTMLElement).closest('.seg') as HTMLElement | null; if (s) { const r = s.getBoundingClientRect(); showTip(s, r.left + r.width / 2, r.top) } })
   chart.addEventListener('focusout', hideTip)
 
-  orca.plugin.on('usage.changed', (payload) => {
-    snapshot = (payload as { snapshot: NanUsageSnapshot }).snapshot
-    render()
-  })
+  orca.plugin.on('usage.changed', (p) => { snapshot = (p as { snapshot: NanUsageSnapshot }).snapshot; render() })
 }
 
 async function init(): Promise<void> {
   wire()
-  try {
-    snapshot = (await orca.plugin.request('usage.get', {}, { timeoutMs: 30_000 })) as NanUsageSnapshot
-  } catch {
-    snapshot = null
-  }
-  try {
-    keySource = ((await orca.plugin.request('key.status', {}, { timeoutMs: 10_000 })) as { source: string }).source
-  } catch {
-    keySource = null
-  }
+  try { snapshot = (await orca.plugin.request('usage.get', {}, { timeoutMs: 30_000 })) as NanUsageSnapshot } catch { snapshot = null }
+  try { keySource = ((await orca.plugin.request('key.status', {}, { timeoutMs: 10_000 })) as { source: string }).source } catch { keySource = null }
+  try { windows = (await orca.plugin.request('usage.windows', {}, { timeoutMs: 60_000 })) as WindowsPayload } catch { windows = null }
+  try { intel = ((await orca.plugin.request('models.intel', {}, { timeoutMs: 30_000 })) as { rows: IntelRow[] }).rows } catch { intel = [] }
   render()
 }
-
 void init()

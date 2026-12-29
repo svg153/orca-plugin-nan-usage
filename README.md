@@ -17,21 +17,24 @@ umbral y límites por modelo.
   y `criticalPercent` (90%); se rearman al bajar del umbral, no spamean. Además, **alerta por
   límite de modelo alcanzado** (`credits.model_limits[].limit_reached`), una vez por modelo y
   re-armada cuando deja de estar alcanzado.
-- **Panel lateral "NaN Usage"** (`ui: "html"`, página real con CSS sobre los tokens `--orca-*`):
-  cabecera con el **isotipo oficial** de NaN, y tabs para meter más datos en menos espacio
-  (mismo patrón que el pulse del `nan-cli` oficial):
-  - **Resumen**: donut SVG de créditos con degradado de marca (cian→magenta), cifras del periodo,
-    curva de área del ritmo diario y **proyección de gasto** (ritmo cr/día, % estimado al cierre,
-    días al cierre y días hasta agotar, con aviso si se pasa del 100%).
-  - **Días**: **columnas apiladas** por día con un **color real por modelo** (rampa de marca
-    violeta/cian/magenta + verde/ámbar/azul/rojo/lime, «otros» en slate), leyenda **clicable para
-    aislar un modelo**, **selector de rango** (7/14/mes), tooltip al pasar el cursor o focar con
-    teclado y **export CSV** del desglose día×modelo (`orca.files.saveAs`).
-  - **Modelos**: tabla con punto de color, barra de share, créditos/tokens/req + límites de la API.
-  - **Clave**: input `password` + guardado en el secret store.
-  Tabs accesibles (`role=tablist`) con persistencia en `localStorage` y navegación con teclado
-  (flechas / Home / End). El frame HTML sí da color libre (a diferencia del runtime `components`,
-  limitado a tonos).
+- **Panel lateral "NaN Usage"** (`ui: "html"`, página real con CSS sobre los tokens `--orca-*`,
+  siguiendo el design system del dashboard oficial de NaN): cabecera con el **isotipo oficial** y
+  tabs para meter más datos en menos espacio:
+  - **Resumen**: **KPI cards** (total / 30 d / 24 h tokens), **usage breakdown** (cache hit rate +
+    créditos new-input / from-cache / responses estimados con los rates publicados, barra apilada),
+    **créditos del periodo** con donut de degradado de marca + lista por modelo con badges
+    ZDR/EXT/FREE y countdown de renovación, y **proyección de gasto** (burn-rate).
+  - **Días**: columnas apiladas por día con color real por modelo, leyenda clicable para aislar,
+    selector de rango (7/14/mes), tooltip y **export CSV**.
+  - **Tendencia**: **multi-línea** de tokens/día por modelo (30 d) con leyenda de colores.
+  - **Modelos**: **recomendador por caso de uso** (top-3 con rationale) + **catálogo inteligente**
+    filtrable/ordenable (coste efectivo cr/1M, blend publicado, tier de calidad, casos de uso,
+    capacidades 👁/🧠/🔧, contexto, gasto del mes, badges ZDR/EXT/FREE).
+  - **Coste**: **cost-comparison** — tu uso estimado a precios de lista de otros vendors
+    (Anthropic/OpenAI/Google, vía models.dev) para 24 h / 30 d / mes.
+  - **Clave**: input `password` + secret store.
+  Tabs accesibles (`role=tablist`) con persistencia en `localStorage` y navegación con teclado.
+  El frame HTML sí da color libre (a diferencia del runtime `components`, limitado a tonos).
 - **Clave en el secret store de Orca** (`secrets:own`): input `password` en el panel para guardar la
   API key cifrada; orden de búsqueda: secret store → `NAN_API_KEY` → `providers.json`.
 - **Comando** `NaN Usage: actualizar créditos` (paleta + item de barra): refresh forzado.
@@ -163,6 +166,37 @@ El logotipo y la marca pertenecen a NaN Builders / Helmcode; este plugin no es o
 30 req/min, **paginación** de 100 filas con `has_more`/`next_cursor`). Devuelve `data[]` (filas día×modelo), `totals` (+`by_model`), `all_time` y `credits`
 (`allowance`, `used`, `remaining`, `pack_credits`, `frozen`, `model_limits` por modelo con
 `limit_credits`/`limit_reached`).
+
+## Inteligencia de modelos: fuentes y actualización
+
+`src/model-intel.ts` es una tabla **curada y fechada** (no se inventa en runtime):
+
+- **Rates cr/1M (input/cached/output), badges ZDR/EXT y caso de uso**: `nan.builders/model-guide`
+  y `/credits` (públicos). Los rates no publicados quedan `null` y el coste efectivo se calcula
+  del usage real (`credits / total_tokens`).
+- **Capacidades reales** (vision, reasoning, tool calling, contexto): `GET /v1/models` (worker,
+  cacheado 24 h).
+- **Precio USD de referencia** para cost-comparison: tabla de lista estilo `models.dev`
+  (`COST_REFERENCE`), estimación sin descuentos de cache.
+- **Calidad / tier**: curado de las notas de calidad/precio de `model-guide`. El mismo enfoque
+  que `svg153/copilot-model-router` (cruza models.dev + chinese-llm-benchmark + showdown en
+  `models-enriched.json`); aquí se mantiene una tabla ligera para no depender de red en el frame.
+
+Cuando NaN publique un modelo nuevo, el worker lo recoge del usage como **fila provisional**
+(«sin catalogar») para que no desaparezca del ranking; añadir su fila a `model-intel.ts` le da
+Casos de uso, tier y rates. El recomendador (`recommendFor`) ordena por free → tier → coste.
+
+## Roadmap: subagentes por casuística
+
+Orca **no** permite definir harnesses/subagentes nuevos desde un plugin (`contributes.agentHarnesses`
+está reservado y debe ir vacío). Pero **sí permite lanzar agentes existentes**: `agent.launch`
+(capability `agent:launch`) arranca el CLI de un agente (pi/copilot/claude/…) en un terminal con un
+prompt, y el hook `agent.launch.before` puede modificar `command`/`env` de ese lanzamiento.
+
+Vía prevista (v0.8): el recomendador arma un modelo para un caso y un botón «Lanzar agente» llama
+`agent.launch`; el hook `agent.launch.before` inyecta el env del modelo (p. ej. `PI_MODEL` /
+`ANTHROPIC_MODEL`) para ese lanzamiento, de modo que el subagente nace ya configurado con el modelo
+recomendado para la casuística. Requiere añadir capabilities `agent:launch` + el hook y reaprobación.
 
 ## License
 

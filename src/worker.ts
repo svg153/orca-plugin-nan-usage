@@ -15,7 +15,13 @@ import {
   statusTooltip,
   type AlertState,
 } from './format'
-import type { NanUsageSnapshot } from './protocol'
+import type { NanUsageSnapshot, IntelRow, WindowsPayload } from './protocol'
+import {
+  MODEL_INTEL,
+  effectiveCrPer1M,
+  publishedBlendCr,
+  type ModelIntel,
+} from './model-intel'
 
 const CACHE_KEY = 'usage.cache'
 const ALERT_KEY = 'alert.state'
@@ -101,13 +107,21 @@ export function mapUsageResponse(data: Record<string, unknown>, fetchedAt: strin
   const rawTotals = (data.totals ?? {}) as Record<string, unknown>
   const rows = Array.isArray(data.data) ? (data.data as Record<string, unknown>[]) : []
 
-  const byModelMap = new Map<string, { totalTokens: number; apiRequests: number; credits: number }>()
+  const byModelMap = new Map<
+    string,
+    { totalTokens: number; apiRequests: number; credits: number; promptTokens: number; completionTokens: number; cachedTokens: number }
+  >()
   for (const row of rows) {
     const model = typeof row.model === 'string' ? row.model : 'unknown'
-    const acc = byModelMap.get(model) ?? { totalTokens: 0, apiRequests: 0, credits: 0 }
+    const acc =
+      byModelMap.get(model) ??
+      { totalTokens: 0, apiRequests: 0, credits: 0, promptTokens: 0, completionTokens: 0, cachedTokens: 0 }
     acc.totalTokens += Number(row.total_tokens ?? 0)
     acc.apiRequests += Number(row.api_requests ?? 0)
     acc.credits += Number(row.credits ?? 0)
+    acc.promptTokens += Number(row.prompt_tokens ?? 0)
+    acc.completionTokens += Number(row.completion_tokens ?? 0)
+    acc.cachedTokens += Number(row.cached_tokens ?? 0)
     byModelMap.set(model, acc)
   }
 
@@ -140,6 +154,8 @@ export function mapUsageResponse(data: Record<string, unknown>, fetchedAt: strin
       .map(([model, v]) => ({ model, ...v }))
       .sort((a, b) => b.credits - a.credits || b.totalTokens - a.totalTokens),
   }
+  const rawAll = (data.all_time ?? {}) as Record<string, unknown>
+  if (num(rawAll.total_tokens) > 0) snapshot.allTimeTokens = num(rawAll.total_tokens)
   // Claves ausentes se omiten en vez de quedar como `undefined`: el host rechaza
   // payloads storage/post con valores que no son JsonValue.
   if (rawCredits.allowance !== undefined || rawCredits.used !== undefined) {
@@ -324,6 +340,137 @@ async function checkAlerts(
   }
 }
 
+/** Capacidades de `/v1/models`, cacheadas 24 h (no cambian a menudo). */
+async function fetchCapabilities(orca: OrcaWorkerApi): Promise<Map<string, Record<string, unknown>>> {
+  const raw = await orca.storage.get('models.cache')
+  if (raw && typeof raw === 'object' && 'at' in (raw as object) && 'map' in (raw as object)) {
+    const c = raw as { at: string; map: Record<string, Record<string, unknown>> }
+    if (Date.now() - Date.parse(c.at) < 86_400_000) return new Map(Object.entries(c.map))
+  }
+  const { key } = await resolveKey(orca)
+  const map = new Map<string, Record<string, unknown>>()
+  if (!key) return map
+  try {
+    const res = await fetch(`${sanitizeBaseUrl(DEFAULT_SETTINGS.baseUrl)}/models`, {
+      headers: { Authorization: `Bearer ${key}` },
+      signal: AbortSignal.timeout(15_000),
+    })
+    if (res.ok) {
+      const d = (await res.json()) as { data?: Record<string, unknown>[] }
+      for (const m of d.data ?? []) {
+        if (typeof m.id === 'string') map.set(m.id, m)
+      }
+      await orca.storage.set('models.cache', { at: new Date().toISOString(), map: Object.fromEntries(map) })
+    }
+  } catch (err) {
+    orca.log(`fetch /v1/models falló: ${err instanceof Error ? err.message : String(err)}`)
+  }
+  return map
+}
+
+/** Inteligencia de modelos: tabla curada + capacidades + usage real; recoge modelos nuevos. */
+async function buildIntel(orca: OrcaWorkerApi): Promise<IntelRow[]> {
+  const settings = await readSettings(orca)
+  const snap = (await cachedSnapshot(orca, settings.refreshMs)) ?? (await refresh(orca))
+  const caps = await fetchCapabilities(orca)
+  const usage = new Map((snap.byModel ?? []).map((m) => [m.model, m]))
+  const rows: IntelRow[] = []
+  const push = (intel: ModelIntel, usedCredits: number, totalTokens: number) => {
+    const c = caps.get(intel.id)
+    rows.push({
+      id: intel.id,
+      name: intel.name,
+      useCases: intel.useCases,
+      tier: intel.tier,
+      inputCr: intel.inputCr,
+      cachedCr: intel.cachedCr,
+      outputCr: intel.outputCr,
+      zdr: intel.zdr,
+      ext: intel.ext,
+      free: intel.free,
+      blurb: intel.blurb,
+      effectiveCr: effectiveCrPer1M(usedCredits, totalTokens),
+      blendCr: publishedBlendCr(intel),
+      usedCredits,
+      totalTokens,
+      contextWindow: typeof c?.context_window === 'number' ? c.context_window : null,
+      vision: Boolean(c?.supports_vision),
+      reasoning: Boolean(c?.supports_reasoning),
+      tools: Boolean(c?.supports_function_calling),
+    })
+  }
+  for (const intel of MODEL_INTEL) {
+    const u = usage.get(intel.id)
+    push(intel, u?.credits ?? 0, u?.totalTokens ?? 0)
+  }
+  // Modelos que aparecen en el usage pero aún no están catalogados: fila provisional.
+  for (const [id, u] of usage) {
+    if (MODEL_INTEL.some((m) => m.id === id)) continue
+    push(
+      {
+        id,
+        name: id,
+        useCases: ['everyday'],
+        tier: 3,
+        inputCr: null,
+        cachedCr: null,
+        outputCr: null,
+        zdr: false,
+        ext: false,
+        free: u.credits === 0,
+        blurb: 'Modelo nuevo sin catalogar: añadir a src/model-intel.ts para casos de uso y rates.',
+      },
+      u.credits,
+      u.totalTokens,
+    )
+  }
+  return rows
+}
+
+/** Ventanas 24h/30d + serie diaria×modelo de 30d (KPIs y multi-línea), cacheadas. */
+async function fetchWindows(orca: OrcaWorkerApi): Promise<WindowsPayload> {
+  const settings = await readSettings(orca)
+  const raw = await orca.storage.get('windows.cache')
+  if (raw && typeof raw === 'object' && 'at' in (raw as object)) {
+    const c = raw as { at: string; payload: WindowsPayload }
+    if (Date.now() - Date.parse(c.at) < settings.refreshMs) return c.payload
+  }
+  const { key } = await resolveKey(orca)
+  if (!key) return { ok: false, error: 'sin API key' }
+  const base = sanitizeBaseUrl(settings.baseUrl)
+  const fmt = (d: Date) => d.toISOString().slice(0, 10)
+  const now = new Date()
+  const end = fmt(now)
+  try {
+    const [h24raw, d30raw] = await Promise.all([
+      fetchUsageWindow(base, fmt(new Date(now.getTime() - 86_400_000)), end, key),
+      fetchUsageWindow(base, fmt(new Date(now.getTime() - 30 * 86_400_000)), end, key),
+    ])
+    const tot = (d: Record<string, unknown>) => {
+      const t = (d.totals ?? {}) as Record<string, unknown>
+      const n = (v: unknown) => (typeof v === 'number' ? v : 0)
+      return { totalTokens: n(t.total_tokens), credits: n(t.credits), apiRequests: n(t.api_requests), cachedTokens: n(t.cached_tokens), promptTokens: n(t.prompt_tokens), completionTokens: n(t.completion_tokens) }
+    }
+    const byDate = new Map<string, Map<string, number>>()
+    for (const row of (d30raw.data as Record<string, unknown>[]) ?? []) {
+      const date = typeof row.date === 'string' ? row.date.slice(0, 10) : ''
+      if (!date) continue
+      const model = typeof row.model === 'string' ? row.model : 'unknown'
+      let pm = byDate.get(date)
+      if (!pm) { pm = new Map(); byDate.set(date, pm) }
+      pm.set(model, (pm.get(model) ?? 0) + Number(row.total_tokens ?? 0))
+    }
+    const series = [...byDate.entries()]
+      .sort((a, b) => a[0].localeCompare(b[0]))
+      .map(([date, pm]) => ({ date, parts: [...pm.entries()].map(([model, tokens]) => ({ model, tokens })) }))
+    const payload: WindowsPayload = { ok: true, h24: tot(h24raw), d30: tot(d30raw), series }
+    await orca.storage.set('windows.cache', { at: new Date().toISOString(), payload })
+    return payload
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) }
+  }
+}
+
 async function publish(orca: OrcaWorkerApi, snapshot: NanUsageSnapshot): Promise<void> {
   await orca.storage.set(CACHE_KEY, snapshot)
   try {
@@ -427,6 +574,10 @@ export default function activate(orca: OrcaWorkerApi): void {
   })
 
   orca.panels.handle('key.status', async () => ({ source: (await resolveKey(orca)).source }))
+
+  orca.panels.handle('models.intel', async () => ({ rows: await buildIntel(orca) }))
+
+  orca.panels.handle('usage.windows', async () => fetchWindows(orca))
 
   // Refresh inicial (reutiliza caché fresca válida; los errores y la caché vieja se
   // refrescan) y refresh periódico según `refreshMinutes`; al cambiar cualquier setting
