@@ -4,14 +4,16 @@
 
 # NaN Usage for Orca
 
-**Créditos, consumo y inteligencia de modelos de [NaN Builders](https://nan.builders), dentro de [Orca](https://orca.dev).**
+**Credits, usage and model intelligence for [NaN Builders](https://nan.builders), inside [Orca](https://orca.dev).**
+
+*Unofficial community plugin — not affiliated with or endorsed by NaN Builders / Helmcode.*
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Orca](https://img.shields.io/badge/Orca-%E2%89%A51.4.274-8b5cf6)](https://orca.dev)
 [![Release](https://img.shields.io/github/v/release/svg153/orca-plugin-nan-usage)](https://github.com/svg153/orca-plugin-nan-usage/releases)
-[![Tests](https://img.shields.io/badge/tests-30%2F30-22c55e)](#development)
+[![Tests](https://img.shields.io/badge/tests-32%2F32-22c55e)](#development)
 
-[Demo](#demo) · [Features](#features) · [Install](#install) · [Model intelligence](#model-intelligence) · [Privacy](#privacy--security) · [Roadmap](#roadmap)
+[Demo](#demo) · [Features](#features) · [Install](#install) · [Model intelligence](#model-intelligence) · [Privacy](#privacy--security) · [Contributing](CONTRIBUTING.md) · [Roadmap](#roadmap)
 
 </div>
 
@@ -19,122 +21,117 @@
 
 ## Demo
 
-<img src="media/demo.gif" width="720" alt="Demo animada de NaN Usage: resumen, días, tendencia, modelos y coste" />
+<img src="media/demo.gif" width="720" alt="Animated demo of NaN Usage: overview, days, trend, models and cost" />
 
-▶️ **[Vídeo completo (MP4, 23 s)](media/demo.mp4)** — recorrido con motion graphics por las cinco vistas.
-Las cifras son las de una cuenta real de demostración; **nunca se muestra la API key ni ningún secreto**.
+▶️ **[Full video (MP4, 23 s)](media/demo.mp4)** — motion-graphics walkthrough of the five views.
+Figures are aggregate metrics from a demo account; **the API key and any secret are never shown**.
 
 ## Screenshots
 
-| Resumen | Días |
+| Overview | Days |
 |---|---|
-| <img src="media/screenshot-light.png" width="420" alt="Resumen: KPIs, breakdown de cache, créditos y proyección" /> | <img src="media/screenshot-dias.png" width="420" alt="Días: columnas apiladas por modelo" /> |
-| **Tendencia** | **Modelos** |
-| <img src="media/screenshot-tendencia.png" width="420" alt="Tendencia: multi-línea de tokens por día" /> | <img src="media/screenshot-modelos.png" width="420" alt="Modelos: recomendador y catálogo inteligente" /> |
+| <img src="media/screenshot-light.png" width="420" alt="Overview: KPIs, cache breakdown, credits and projection" /> | <img src="media/screenshot-dias.png" width="420" alt="Days: stacked columns per model" /> |
+| **Trend** | **Models** |
+| <img src="media/screenshot-tendencia.png" width="420" alt="Trend: multi-line tokens per day" /> | <img src="media/screenshot-modelos.png" width="420" alt="Models: recommender and smart catalog" /> |
 
-<img src="media/screenshot-coste.png" width="420" alt="Coste: comparativa contra otros providers" />
+<img src="media/screenshot-coste.png" width="420" alt="Cost: comparison against other providers" />
 
 ## Features
 
-- **Status bar item** — `NaN 5.9k/14.0k cr · 42%` con tono según consumo (success / warning / danger),
-  tooltip con periodo y top de modelos, y clic para refrescar. Como el usage de Copilot/Codex, pero para NaN.
-- **Dashboard HTML** con el design system de Orca (tokens `--orca-*`, light & dark):
-  - **Resumen** — KPIs (total / 30 d / 24 h), *usage breakdown* (cache hit rate + créditos new-input /
-    from-cache / responses), créditos del periodo con donut de marca y badges `ZDR` / `EXT` / `FREE`,
-    y **proyección de gasto** (burn-rate: ritmo, % al cierre, días hasta agotar).
-  - **Días** — columnas apiladas por día con **color real por modelo**, leyenda clicable para aislar,
-    rangos 7/14/mes, tooltip y **export CSV**.
-  - **Tendencia** — multi-línea de tokens/día por modelo (30 d) con **crosshair** y leyenda.
-  - **Modelos** — **recomendador por caso de uso** + catálogo inteligente (ver abajo).
-  - **Coste** — tu uso estimado a precios de lista de otros providers (24 h / 30 d / mes).
-  - **Clave** — guardado cifrado en el secret store de Orca.
-- **Alertas nativas** al cruzar umbrales de créditos (70/90 %, configurables) y al alcanzar el
-  **límite por modelo** (`limit_reached`); se rearman solas, no spamean.
-- **Subagentes por casuística** — lanza un agente (Pi / Copilot CLI) ya configurado con el modelo
-  recomendado para la tarea (`agent.launch` + hook `agent.launch.before`).
-- **Integración con el ecosistema Orca** — al terminar un agente (`agent.status.changed`) refresca
-  créditos y avisa si cruzó umbrales; atajo `Mod+Alt+N`.
-- **i18n ES/EN**, tabs accesibles con teclado, y **sin telemetría**.
+- **Status bar item** — `NaN 5.9k/14.0k cr · 42%` with a tone by consumption (success / warning /
+  danger), a tooltip with period and top models, and click-to-refresh. Like Copilot/Codex usage, but for NaN.
+- **HTML dashboard** on Orca's design system (`--orca-*` tokens, light & dark):
+  - **Overview** — KPIs (total / 30 d / 24 h), *usage breakdown* (cache hit rate + new-input /
+    from-cache / responses credits), period credits with a brand-gradient donut and `ZDR` / `EXT` /
+    `FREE` badges, and **spend projection** (burn-rate: pace, % at close, days until exhausted).
+  - **Days** — stacked columns per day with a **real color per model**, click-to-isolate legend,
+    7/14/month ranges, tooltips and **CSV export**.
+  - **Trend** — multi-line tokens/day per model (30 d) with **crosshair** and legend.
+  - **Models** — **use-case recommender** + smart catalog (below).
+  - **Cost** — your usage estimated at other providers' list prices (24 h / 30 d / month).
+  - **Key** — encrypted save into Orca's secret store.
+- **Native alerts** on credit thresholds (70/90 %, configurable) and on **per-model limit reached**
+  (`limit_reached`); they re-arm themselves and never spam.
+- **Use-case subagents** — launch an agent (Pi / Copilot CLI) pre-configured with the model
+  recommended for the task (`agent.launch` + `agent.launch.before` hook).
+- **Orca ecosystem integration** — when an agent finishes (`agent.status.changed`) credits refresh
+  and alerts fire if thresholds were crossed; shortcut `Mod+Alt+N`.
+- **i18n EN/ES** (English default), keyboard-accessible tabs, and **no telemetry**.
 
 ## Install
 
-1. Orca **≥ 1.4.274** y una cuenta de NaN con API key.
+1. Orca **≥ 1.4.274** and a NaN account with an API key.
 2. **Settings → Plugins → ⋯ → Add plugin → From a Git URL…** →
-   `https://github.com/svg153/orca-plugin-nan-usage` (elige el último tag) → **Install**.
-3. Revisa y aprueba los permisos (worker Node con tu acceso de usuario + storage + settings +
-   notificaciones + secrets + lanzar agentes).
-4. Guarda tu API key en la pestaña **Clave** (o usa `NAN_API_KEY`, o el `providers.json` de Copilot CLI).
+   `https://github.com/svg153/orca-plugin-nan-usage` (pick the latest tag) → **Install**.
+3. Review and approve the permissions (Node worker with your user access + storage + settings +
+   notifications + secrets + launching agents).
+4. Save your API key in the **Key** tab (or use `NAN_API_KEY`, or Copilot CLI's `providers.json`).
 
 ## Model intelligence
 
-Cada modelo de NaN cuesta distinto y sirve para cosas distintas. El plugin lo pone fácil:
+Every NaN model costs differently and suits different tasks. The plugin makes that actionable:
 
-- **Recomendador**: elige un caso (Código, Agentes, **Planificador**, Razonamiento, Barato-rápido,
-  Visión, Documentos largos, Día a día) y obtén un top-3 con rationale, ordenado
-  *free → calidad → coste*.
-- **Catálogo inteligente**: filtra y ordena por **menor coste / mejor calidad / más gasto del mes**;
-  coste efectivo `cr/1M` observado de tu usage real, blend de rates publicados, tier, capacidades
-  (👁 / 🧠 / 🔧), contexto y badges.
-- **Fuentes** (curadas y fechadas, no inventadas): [`nan.builders/model-guide`](https://nan.builders/model-guide)
-  y `/credits` (rates, badges, casos), `GET /v1/models` (capacidades), [`models.dev`](https://models.dev)
-  (USD de referencia). Mismo enfoque que [`copilot-model-router`](https://github.com/svg153/copilot-model-router).
-- Los modelos nuevos que aparezcan en tu usage entran como fila provisional para no desaparecer del
-  ranking; se catalogan en [`src/model-intel.ts`](src/model-intel.ts).
+- **Recommender**: pick a case (Code, Agents, **Planner**, Reasoning, Cheap-fast, Vision, Long-doc,
+  Everyday) and get a top-3 with rationale, ordered *free → quality → cost*.
+- **Smart catalog**: filter and sort by **lowest cost / best quality / most spend this month**;
+  observed effective `cr/1M` from your real usage, published-rate blend, tier, capabilities
+  (👁 / 🧠 / 🔧), context and badges.
+- **Sources** (curated and dated, never invented): [`nan.builders/model-guide`](https://nan.builders/model-guide)
+  and `/credits` (rates, badges, cases), `GET /v1/models` (capabilities), [`models.dev`](https://models.dev)
+  (reference USD). Same approach as [`copilot-model-router`](https://github.com/svg153/copilot-model-router).
+- New models appearing in your usage enter as provisional rows so they never vanish from the
+  ranking; catalogue them in [`src/model-intel.ts`](src/model-intel.ts).
 
 ## Settings
 
 `Settings → Plugins → NaN Usage`:
 
-| Key | Default | Qué hace |
+| Key | Default | Effect |
 |---|---|---|
-| `refreshMinutes` | 5 | Intervalo de sondeo a `/v1/usage` (1–60) |
-| `warnPercent` | 70 | % que dispara el aviso |
-| `criticalPercent` | 90 | % que dispara la alerta crítica |
-| `baseUrl` | `https://api.nan.builders/v1` | Endpoint (validado: solo https, o localhost en dev) |
+| `refreshMinutes` | 5 | Poll interval for `/v1/usage` (1–60) |
+| `warnPercent` | 70 | % that triggers the warning |
+| `criticalPercent` | 90 | % that triggers the critical alert |
+| `baseUrl` | `https://api.nan.builders/v1` | Endpoint (validated: https only, or localhost in dev) |
 
 ## Privacy & security
 
-- **La API key nunca sale de tu máquina**: se guarda cifrada en el secret store de Orca
-  (`secrets:own`, keyring del SO) o se lee de tu entorno / `providers.json`. No va a código, logs,
-  storage ni snapshots.
-- **Sin telemetría, sin analytics, sin red desde el panel** (CSP del frame). El worker solo habla con
-  la API de NaN y, para inteligencia, con fuentes públicas cacheadas.
-- `baseUrl` se valida para que un valor malicioso no exfiltre la Bearer key a otro origen.
-- El perfil `trusted-worker` ejecuta Node con tu acceso de usuario: instala solo si confías en este
-  repo y sus releases (modelo estándar de plugins con worker).
+- **The API key never leaves your machine**: encrypted in Orca's secret store (`secrets:own`, OS
+  keyring) or read from your env / `providers.json`. It never goes into code, logs, storage or snapshots.
+- **No telemetry, no analytics, no network from the panel** (frame CSP). The worker only talks to
+  the NaN API and, for intelligence, to cached public sources.
+- `baseUrl` is validated so a malicious value cannot exfiltrate the Bearer key to another origin.
+- `modelId` is validated against a strict allowlist and `agent` against an allowlist before any
+  command injection (see [SECURITY.md](SECURITY.md)).
+- The `trusted-worker` profile runs Node with your user access: install only if you trust this repo
+  and its releases (standard model for worker plugins).
 
 ## Development
 
 ```bash
-orca plugin validate .     # manifiesto + contribuciones
-orca plugin test .         # 30 tests (worker + helpers + launch + intel)
-orca plugin dev reload .   # recarga en desarrollo (nuevas capabilities → nueva huella)
+orca plugin validate .     # manifest + contributions
+orca plugin test .         # tests (worker + helpers + launch + intel)
+orca plugin dev reload .   # dev reload (new capabilities → new approval fingerprint)
 orca plugin logs local.nan-usage
-orca plugin shot local.nan-usage --panel nan-usage   # verificación visual (check no renderiza html)
+orca plugin shot local.nan-usage --panel nan-usage   # visual check (check doesn't render html)
 ```
 
-Estructura: `src/worker.ts` (fetch/caché/alertas/hooks), `src/ui.ts` + `panel.html` (frame HTML),
-`src/view.ts` / `src/format.ts` / `src/model-intel.ts` / `src/launch.ts` / `src/i18n.ts` (helpers puros),
-`src/*.test.ts` (tests). Sin build step: Orca transpila TS/JSX al cargar.
+Layout: `src/worker.ts` (fetch/cache/alerts/hooks), `src/ui.ts` + `panel.html` (HTML frame),
+`src/view.ts` / `src/format.ts` / `src/model-intel.ts` / `src/launch.ts` / `src/i18n.ts` (pure helpers),
+`src/*.test.ts` (tests). No build step: Orca transpiles TS/JSX on load.
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the workflow and [AGENTS.md](AGENTS.md) for agent rules.
 
 ## Roadmap
 
-- MCP server (`nan_credits` / `nan_recommend`) para que cualquier agente consulte sin salir de su harness.
-- Automations: informe de créditos programado.
-- Tema NaN para app/terminal; multi-perfil / multi-key; vista de agentes activos con su modelo/gasto.
-- Ver matriz completa de capacidades en [`home-infra`](https://github.com/svg153/home-infra) (privado) o
-  en la documentación de plugins de Orca.
-
-## Contributing
-
-Issues y PRs bienvenidos. Mantén los tests en verde (`orca plugin test .`) y el manifiesto válido
-(`orca plugin validate .`). Para añadir un modelo nuevo a la inteligencia, edita `src/model-intel.ts`.
+- MCP server (`nan_credits` / `nan_recommend`) so any agent can query without leaving its harness.
+- Automations: scheduled credit reports.
+- NaN theme for app/terminal; multi-profile / multi-key; active-agents view with model/spend.
 
 ## Brand
 
-El isotipo **N** (cian→magenta) es la marca de **NaN Builders**, servida por `nan.builders`; se usa aquí
-solo para identificar compatibilidad. El logotipo y la marca pertenecen a NaN Builders / Helmcode;
-este plugin es community-maintained, no una obra oficial suya.
+This plugin uses **its own distinct mark** (a usage gauge/bars logo), not NaN Builders' official
+isotype. "NaN" is referenced only to identify compatibility. The NaN name and logo belong to
+NaN Builders / Helmcode; this is an unofficial community plugin.
 
 ## License
 

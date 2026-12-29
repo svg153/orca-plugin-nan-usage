@@ -1,30 +1,46 @@
-// Lanzamiento de subagentes ya configurados con el modelo recomendado para una casuística.
+// Launching subagents pre-configured with the model recommended for a use case.
 //
-// Orca no deja definir harnesses nuevos desde un plugin (agentHarnesses reservado), pero
-// `agent.launch` arranca el CLI de un agente existente y el hook `agent.launch.before` puede
-// modificar `command`/`env` de ese lanzamiento. Aquí se arma un modelo y se inyecta su config.
+// Orca doesn't allow defining new harnesses from a plugin (agentHarnesses reserved), but
+// `agent.launch` starts an existing agent's CLI and the `agent.launch.before` hook can
+// modify that launch's `command`/`env`. Here we arm a model and inject its config.
 //
-// Soporte por agente ( honesto ): solo los que sabemos configurar contra la API openai-compat
-// de NaN. El resto se lanza sin inyección (el usuario elige modelo en su propio config).
+// Per-agent support (honest): only those we know how to configure against NaN's openai-compat
+// API. The rest launch without injection (user picks the model in their own config).
 
 export type LaunchAgent = 'pi' | 'copilot'
 
 export const LAUNCH_AGENTS: LaunchAgent[] = ['pi', 'copilot']
 
+/** Strict model-id allowlist: ids can come from provisional rows of the remote
+ *  `/v1/usage` (incl. custom baseUrl), so they are NEVER interpolated into a command
+ *  unvalidated. Rejects whitespace, quotes, shell metacharacters and leading '-'. */
+export const MODEL_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/
+
+export function isValidModelId(id: string): boolean {
+  return typeof id === 'string' && MODEL_ID_RE.test(id)
+}
+
+export function isLaunchAgent(agent: string): agent is LaunchAgent {
+  return (LAUNCH_AGENTS as string[]).includes(agent)
+}
+
 export type LaunchInjection = { env: Record<string, string>; commandSuffix: string }
 
-/** Config de modelo para un agente concreto contra NaN (openai-compat). */
+/** Model config for a given agent against NaN (openai-compat).
+ *  Rejects unsupported agents and modelIds outside the allowlist (injects nothing). */
 export function launchInjectionFor(
   agent: string,
   modelId: string,
   apiKey: string | null,
 ): LaunchInjection | null {
+  if (!isLaunchAgent(agent)) return null
+  if (!isValidModelId(modelId)) return null
   if (agent === 'pi') {
-    // pi-nan-provider: provider nan + id de modelo sin prefijo.
+    // pi-nan-provider: provider nan + unprefixed model id.
     return { env: { PI_PROVIDER: 'nan', PI_MODEL: modelId }, commandSuffix: '' }
   }
   if (agent === 'copilot') {
-    // Copilot CLI BYOK: el id lleva el prefijo del provider nan.
+    // Copilot CLI BYOK: the id carries the nan provider prefix.
     return { env: {}, commandSuffix: ` --model nan/${modelId}` }
   }
   return null
@@ -39,9 +55,9 @@ export type LaunchHookEvent = {
   env: Record<string, string>
 }
 
-/** Decide si este lanzamiento es el armado y, si lo es, el payload `next` con env/command.
- *  Se consume una sola vez (el caller borra el arm). Caduca a los 60 s para no secuestrar
- *  lanzamientos posteriores ajenos a la recomendación. */
+/** Decide whether this launch is the armed one and, if so, the `next` payload with env/command.
+ *  Consumed once (caller clears the arm). Expires after 60 s so it never hijacks
+ *  later launches unrelated to the recommendation. */
 export function applyArm(
   event: LaunchHookEvent,
   arm: LaunchArm | null,

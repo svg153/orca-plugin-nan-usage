@@ -1,7 +1,7 @@
-// Worker del plugin NaN Usage: consulta `GET /v1/usage` de NaN Builders, mantiene el
-// snapshot en storage y mantiene el item de la barra de estado (`nan-credits`) fresco.
-// Orca transpila este archivo al cargarlo: no hay build step. Un guardado reinicia el
-// worker y pierde su estado en memoria, por eso el snapshot vive en orca.storage.
+// NaN Usage plugin worker: queries NaN Builders `GET /v1/usage`, keeps the
+// snapshot in storage and keeps the status bar item (`nan-credits`) fresh.
+// Orca transpiles this file on load: no build step. A save restarts the
+// worker and loses its in-memory state, hence the snapshot lives in orca.storage.
 import { readFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import path from 'node:path'
@@ -22,12 +22,12 @@ import {
   publishedBlendCr,
   type ModelIntel,
 } from './model-intel'
-import { applyArm, type LaunchArm } from './launch'
+import { applyArm, isLaunchAgent, isValidModelId, type LaunchArm } from './launch'
 
 const CACHE_KEY = 'usage.cache'
 const ALERT_KEY = 'alert.state'
 const MODEL_ALERT_KEY = 'alert.modelLimits'
-/** Arm de lanzamiento en memoria (el hook es síncrono; no puede await storage). */
+/** In-memory launch arm (the hook is synchronous; it cannot await storage). */
 let pendingArm: LaunchArm | null = null
 const STATUS_ITEM_ID = 'nan-credits'
 
@@ -77,7 +77,7 @@ export async function resolveKey(orca: OrcaWorkerApi): Promise<{ key: string | n
     const fromSecrets = await orca.secrets.get('apiKey')
     if (fromSecrets) return { key: fromSecrets, source: 'secret' }
   } catch {
-    // Keyring no disponible (p. ej. Linux sin key store): seguimos con el siguiente origen.
+    // Keyring unavailable (e.g. Linux without a key store): fall through to next source.
   }
   const fromEnv = process.env.NAN_API_KEY
   if (fromEnv) return { key: fromEnv, source: 'env' }
@@ -92,19 +92,19 @@ export async function resolveKey(orca: OrcaWorkerApi): Promise<{ key: string | n
       : (providers?.nan?.apiKey ?? null)
     if (k) return { key: k, source: 'providers.json' }
   } catch {
-    // Sin providers.json legible: seguimos sin clave.
+    // No readable providers.json: continue without a key.
   }
   return { key: null, source: 'none' }
 }
 
-/** Ventana del periodo de créditos: día 1 del mes actual → hoy (UTC). */
+/** Credit-period window: day 1 of current month → today (UTC). */
 export function monthWindow(now: Date = new Date()): { start: string; end: string } {
   const start = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1))
   const fmt = (d: Date) => d.toISOString().slice(0, 10)
   return { start: fmt(start), end: fmt(now) }
 }
 
-/** Respuesta cruda de `GET /v1/usage` → snapshot tipado (agrupa filas día×modelo). */
+/** Raw `GET /v1/usage` response → typed snapshot (groups day×model rows). */
 export function mapUsageResponse(data: Record<string, unknown>, fetchedAt: string): NanUsageSnapshot {
   const rawCredits = (data.credits ?? {}) as Record<string, unknown>
   const rawTotals = (data.totals ?? {}) as Record<string, unknown>
@@ -159,8 +159,8 @@ export function mapUsageResponse(data: Record<string, unknown>, fetchedAt: strin
   }
   const rawAll = (data.all_time ?? {}) as Record<string, unknown>
   if (num(rawAll.total_tokens) > 0) snapshot.allTimeTokens = num(rawAll.total_tokens)
-  // Claves ausentes se omiten en vez de quedar como `undefined`: el host rechaza
-  // payloads storage/post con valores que no son JsonValue.
+  // Absent keys are omitted rather than left `undefined`: the host rejects
+  // storage/post payloads with non-JsonValue values.
   if (rawCredits.allowance !== undefined || rawCredits.used !== undefined) {
     snapshot.credits = {
       periodStart: String(rawCredits.period_start ?? '').slice(0, 10),
@@ -210,13 +210,13 @@ export function sanitizeBaseUrl(raw: string | undefined): string {
       return raw.replace(/\/+$/, '')
     }
   } catch {
-    // Valor malformado: caemos al default.
+    // Malformed value: fall back to default.
   }
   return fallback
 }
 
-/** Fusiona páginas de `/v1/usage`: las filas se concatenan y `totals`/`credits` salen de la
- *  última página (la API los repite idénticos en cada página). */
+/** Merge `/v1/usage` pages: rows are concatenated; `totals`/`credits` come from the
+ *  last page (the API repeats them identically on every page). */
 export function mergeUsagePages(pages: Record<string, unknown>[]): Record<string, unknown> {
   const rows: unknown[] = []
   for (const p of pages) {
@@ -295,7 +295,7 @@ function isAlertState(value: unknown): value is AlertState {
   )
 }
 
-/** Dispara notificaciones nativas al cruzar los umbrales de créditos (se rearma al bajar). */
+/** Fire native notifications when crossing credit thresholds (re-arms when dropping). */
 async function checkAlerts(
   orca: OrcaWorkerApi,
   snapshot: NanUsageSnapshot,
@@ -303,8 +303,8 @@ async function checkAlerts(
 ): Promise<void> {
   if (!snapshot.ok) return
 
-  // Alertas por límite de modelo alcanzado (credits.model_limits[].limit_reached),
-  // independientes de que haya créditos en el snapshot.
+  // Per-model limit alerts (credits.model_limits[].limit_reached),
+  // independent of whether the snapshot carries credits.
   const reachedNow = (snapshot.modelLimits ?? []).filter((l) => l.limitReached).map((l) => l.model)
   const rawModels = await orca.storage.get(MODEL_ALERT_KEY)
   const prevModels = Array.isArray(rawModels) ? (rawModels as string[]) : []
@@ -406,7 +406,7 @@ async function buildIntel(orca: OrcaWorkerApi): Promise<IntelRow[]> {
     const u = usage.get(intel.id)
     push(intel, u?.credits ?? 0, u?.totalTokens ?? 0)
   }
-  // Modelos que aparecen en el usage pero aún no están catalogados: fila provisional.
+  // Models present in usage but not yet catalogued: provisional row.
   for (const [id, u] of usage) {
     if (MODEL_INTEL.some((m) => m.id === id)) continue
     push(
@@ -421,7 +421,7 @@ async function buildIntel(orca: OrcaWorkerApi): Promise<IntelRow[]> {
         zdr: false,
         ext: false,
         free: u.credits === 0,
-        blurb: 'Modelo nuevo sin catalogar: añadir a src/model-intel.ts para casos de uso y rates.',
+        blurb: 'New uncatalogued model: add to src/model-intel.ts for use cases & rates.',
       },
       u.credits,
       u.totalTokens,
@@ -430,7 +430,7 @@ async function buildIntel(orca: OrcaWorkerApi): Promise<IntelRow[]> {
   return rows
 }
 
-/** Ventanas 24h/30d + serie diaria×modelo de 30d (KPIs y multi-línea), cacheadas. */
+/** 24h/30d windows + 30d day×model series (KPIs and multi-line), cached. */
 async function fetchWindows(orca: OrcaWorkerApi): Promise<WindowsPayload> {
   const settings = await readSettings(orca)
   const raw = await orca.storage.get('windows.cache')
@@ -520,13 +520,13 @@ async function publish(orca: OrcaWorkerApi, snapshot: NanUsageSnapshot): Promise
       visible: true,
     })
   } catch (err) {
-    // El mock host de tests y versiones antiguas pueden no exponer statusBar.update.
+    // The test mock host and older versions may not expose statusBar.update.
     orca.log(`statusBar.update omitido: ${err instanceof Error ? err.message : String(err)}`)
   }
   orca.panels.post('usage.changed', { snapshot })
 }
 
-/** Dedupe por worker (WeakMap, no global): un timer y un refresh manual simultáneos del mismo
+/** Per-worker dedupe (WeakMap, not global): a timer and a simultaneous manual refresh of the same
  *  worker comparten la llamada de red; workers distintos (tests, varios mounts) no se pisan. */
 const inflightByWorker = new WeakMap<object, Promise<NanUsageSnapshot>>()
 
@@ -596,7 +596,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     try {
       await orca.secrets.set('apiKey', trimmed)
     } catch (err) {
-      // `secrets.protection: unavailable` (Linux sin key store) hace fallar set.
+      // `secrets.protection: unavailable` (Linux without key store) makes set fail.
       return {
         ok: false,
         source: (await resolveKey(orca)).source,
@@ -620,6 +620,10 @@ export default function activate(orca: OrcaWorkerApi): void {
   orca.panels.handle('usage.compare', async () => fetchCompare(orca))
 
   orca.panels.handle('agent.launchWithModel', async ({ agent, model, prompt }) => {
+    // Strict validation before arming/injecting: agent against allowlist and modelId against
+    // regex (los ids pueden venir del /v1/usage remoto, incl. baseUrl custom).
+    if (!isLaunchAgent(agent)) return { ok: false, error: `Agente no soportado: ${agent}` }
+    if (!isValidModelId(model)) return { ok: false, error: 'modelId inválido (allowlist estricta)' }
     const ctx = (await orca.host.call('workspace.readContext', {})) as { workspaceId?: string } | null
     const workspaceId = ctx?.workspaceId ?? null
     if (!workspaceId) return { ok: false, error: 'No hay workspace enfocado en Orca; abre uno y reintenta.' }
@@ -647,8 +651,8 @@ export default function activate(orca: OrcaWorkerApi): void {
     return next({ ...event, env: applied.env, command: applied.command })
   })
 
-  // Integración con el ecosistema Orca: al terminar un agente, refresca créditos y dispara
-  // alertas si cruzó umbrales mientras trabajaba (patrón de rub3n88/orca-nan).
+  // Orca ecosystem integration: when an agent finishes, refresh credits and fire
+  // alerts if it crossed thresholds while working (rub3n88/orca-nan pattern).
   orca.events.on('agent.status.changed', (payload) => {
     const state = (payload as { state?: string }).state
     if (state !== 'done') return
@@ -658,8 +662,8 @@ export default function activate(orca: OrcaWorkerApi): void {
     )
   })
 
-  // Refresh inicial (reutiliza caché fresca válida; los errores y la caché vieja se
-  // refrescan) y refresh periódico según `refreshMinutes`; al cambiar cualquier setting
+  // Initial refresh (reuses valid fresh cache; errors and stale cache are
+  // refreshed) plus periodic refresh per `refreshMinutes`; changing any setting
   // se re-arra el intervalo y se refresca (p. ej. al cambiar `baseUrl`).
   void armInterval(orca).catch((err) => orca.log(`armInterval falló: ${String(err)}`))
   void refresh(orca).catch((err) => orca.log(`refresh inicial falló: ${String(err)}`))

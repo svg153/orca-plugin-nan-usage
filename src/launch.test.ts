@@ -1,6 +1,43 @@
 // Lanzamiento de subagentes: inyección de modelo por agente y consumo del arm en el hook.
 import { assert, test } from 'orca/testing'
-import { launchInjectionFor, applyArm, type LaunchArm } from './launch'
+import { launchInjectionFor, applyArm, isValidModelId, isLaunchAgent, type LaunchArm } from './launch'
+
+test('modelId allowlist rejects shell metacharacters, whitespace, quotes and leading dash', () => {
+  assert.equal(isValidModelId('qwen4-max'), true)
+  assert.equal(isValidModelId('nan/glm5.3-flash'), true)
+  for (const bad of [
+    'x; rm -rf /',
+    'x$(whoami)',
+    'x`id`',
+    'x && curl evil',
+    'x"quote',
+    "x'quote",
+    'x y',
+    'x\ny',
+    '-leading-dash',
+    '',
+    'a'.repeat(129),
+    'x|pipe',
+    'x>redir',
+  ]) {
+    assert.equal(isValidModelId(bad), false, bad)
+    assert.equal(launchInjectionFor('copilot', bad, null), null, bad)
+    assert.equal(launchInjectionFor('pi', bad, null), null, bad)
+  }
+})
+
+test('agent allowlist rejects unknown agents in injection and arm', () => {
+  assert.equal(isLaunchAgent('pi'), true)
+  assert.equal(isLaunchAgent('copilot'), true)
+  assert.equal(isLaunchAgent('claude'), false)
+  assert.equal(launchInjectionFor('claude', 'qwen4-max', null), null)
+  assert.equal(launchInjectionFor('bash', 'qwen4-max', null), null)
+  const arm: LaunchArm = { agent: 'bash', model: 'qwen4-max', workspaceId: null, at: 1000 }
+  assert.equal(applyArm({ agent: 'bash', workspaceId: 'w', command: 'bash', env: {} }, arm, null, 2000), null)
+  // modelo malicioso en un arm de agente válido → no inyecta
+  const badArm: LaunchArm = { agent: 'copilot', model: 'x; rm -rf /', workspaceId: null, at: 1000 }
+  assert.equal(applyArm({ agent: 'copilot', workspaceId: 'w', command: 'copilot', env: {} }, badArm, null, 2000), null)
+})
 
 test('launchInjectionFor configures pi via env and copilot via command suffix', () => {
   const pi = launchInjectionFor('pi', 'qwen4-max', null)
