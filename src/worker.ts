@@ -22,10 +22,13 @@ import {
   publishedBlendCr,
   type ModelIntel,
 } from './model-intel'
+import { applyArm, type LaunchArm } from './launch'
 
 const CACHE_KEY = 'usage.cache'
 const ALERT_KEY = 'alert.state'
 const MODEL_ALERT_KEY = 'alert.modelLimits'
+/** Arm de lanzamiento en memoria (el hook es síncrono; no puede await storage). */
+let pendingArm: LaunchArm | null = null
 const STATUS_ITEM_ID = 'nan-credits'
 
 /** Valores por defecto de las settings declaradas en el manifiesto. */
@@ -578,6 +581,34 @@ export default function activate(orca: OrcaWorkerApi): void {
   orca.panels.handle('models.intel', async () => ({ rows: await buildIntel(orca) }))
 
   orca.panels.handle('usage.windows', async () => fetchWindows(orca))
+
+  orca.panels.handle('agent.launchWithModel', async ({ agent, model, prompt }) => {
+    const ctx = (await orca.host.call('workspace.readContext', {})) as { workspaceId?: string } | null
+    const workspaceId = ctx?.workspaceId ?? null
+    if (!workspaceId) return { ok: false, error: 'No hay workspace enfocado en Orca; abre uno y reintenta.' }
+    pendingArm = { agent, model, workspaceId, at: Date.now() }
+    try {
+      const res = (await orca.host.call('agent.launch', {
+        workspaceId,
+        agent,
+        prompt: prompt ?? `Trabaja con el modelo ${model} (recomendado por NaN Usage para esta tarea).`,
+      })) as { terminalId: string }
+      orca.log(`agent.launch ${agent} con modelo ${model} → terminal ${res.terminalId}`)
+      return { ok: true, terminalId: res.terminalId }
+    } catch (err) {
+      pendingArm = null
+      return { ok: false, error: err instanceof Error ? err.message : String(err) }
+    }
+  })
+
+  // Inyecta el modelo recomendado en el lanzamiento armado (consume el arm una sola vez).
+  orca.hooks.on('agent.launch.before', (event, next) => {
+    const applied = applyArm(event, pendingArm, null)
+    if (!applied) return
+    pendingArm = null
+    orca.log(`agent.launch.before: inyectado modelo para ${event.agent}`)
+    return next({ ...event, env: applied.env, command: applied.command })
+  })
 
   // Refresh inicial (reutiliza caché fresca válida; los errores y la caché vieja se
   // refrescan) y refresh periódico según `refreshMinutes`; al cambiar cualquier setting

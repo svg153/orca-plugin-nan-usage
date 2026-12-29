@@ -186,17 +186,26 @@ Cuando NaN publique un modelo nuevo, el worker lo recoge del usage como **fila p
 («sin catalogar») para que no desaparezca del ranking; añadir su fila a `model-intel.ts` le da
 Casos de uso, tier y rates. El recomendador (`recommendFor`) ordena por free → tier → coste.
 
-## Roadmap: subagentes por casuística
+## Subagentes por casuística (v0.8)
 
 Orca **no** permite definir harnesses/subagentes nuevos desde un plugin (`contributes.agentHarnesses`
 está reservado y debe ir vacío). Pero **sí permite lanzar agentes existentes**: `agent.launch`
-(capability `agent:launch`) arranca el CLI de un agente (pi/copilot/claude/…) en un terminal con un
-prompt, y el hook `agent.launch.before` puede modificar `command`/`env` de ese lanzamiento.
+(capability `agent:launch`) arranca el CLI de un agente en un terminal con un prompt, y el hook
+`agent.launch.before` puede modificar `command`/`env` de ese lanzamiento.
 
-Vía prevista (v0.8): el recomendador arma un modelo para un caso y un botón «Lanzar agente» llama
-`agent.launch`; el hook `agent.launch.before` inyecta el env del modelo (p. ej. `PI_MODEL` /
-`ANTHROPIC_MODEL`) para ese lanzamiento, de modo que el subagente nace ya configurado con el modelo
-recomendado para la casuística. Requiere añadir capabilities `agent:launch` + el hook y reaprobación.
+Implementado: en el recomendador, cada pick tiene un botón **«Lanzar»** y un selector de agente
+(Pi / Copilot CLI). Al pulsarlo, el worker arma el modelo (`pendingArm` en memoria), llama
+`agent.launch` en el workspace enfocado (`workspace.readContext`, capability `workspace:read`), y el
+hook `agent.launch.before` inyecta la config del modelo para ese lanzamiento y consume el arm:
+
+- **Pi**: env `PI_PROVIDER=nan` + `PI_MODEL=<id>`.
+- **Copilot CLI**: sufijo de comando ` --model nan/<id>` (BYOK nan).
+- Otros agentes: se lanzan **sin** inyección (eliges modelo en su propio config); `launchInjectionFor`
+  devuelve null y el hook pasa.
+
+El arm caduca a los 60 s y solo coincide con el agente/workspace armado, para no secuestrar
+lanzamientos ajenos. `onError: "pass"` para que un fallo del hook nunca bloquee un lanzamiento.
+Requiere capabilities `agent:launch` + `workspace:read` y el hook (reaprobación al instalar).
 
 ## License
 

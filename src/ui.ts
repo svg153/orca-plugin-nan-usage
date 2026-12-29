@@ -185,7 +185,7 @@ function renderModelos(): void {
   const rows = intel.map(asRanked)
   const picks = recommendFor(recoCase, rows).slice(0, 3)
   $('reco').innerHTML = picks.map((p, i) =>
-    `<div class="pick"><span class="rank">#${i + 1}</span><div><b>${esc(p.name)}</b> ${p.free ? '<span class="badge free">FREE</span>' : ''}<div class="why">${esc(p.blurb)} · ${p.effectiveCr !== null ? fmtNum(p.effectiveCr) + ' cr/1M observado' : p.blendCr !== null ? fmtNum(p.blendCr) + ' cr/1M blend' : 'rates n/d'} · tier ${p.tier}</div></div></div>`
+    `<div class="pick"><span class="rank">#${i + 1}</span><div style="flex:1"><b>${esc(p.name)}</b> ${p.free ? '<span class="badge free">FREE</span>' : ''}<div class="why">${esc(p.blurb)} · ${p.effectiveCr !== null ? fmtNum(p.effectiveCr) + ' cr/1M observado' : p.blendCr !== null ? fmtNum(p.blendCr) + ' cr/1M blend' : 'rates n/d'} · tier ${p.tier}</div></div><button data-launch="${esc(p.id)}" title="Lanzar un agente ya configurado con este modelo">Lanzar</button></div>`
   ).join('') || '<div class="empty">Sin modelos para ese caso.</div>'
 
   let list = rows
@@ -301,6 +301,23 @@ function wire(): void {
   $<HTMLSelectElement>('filter-case').innerHTML = `<option value="">Todos los casos</option>` + caseOpts
   $<HTMLSelectElement>('filter-case').addEventListener('change', (e) => { filterCase = (e.target as HTMLSelectElement).value as '' | UseCase; renderModelos() })
   $<HTMLSelectElement>('sort-by').addEventListener('change', (e) => { sortBy = (e.target as HTMLSelectElement).value as 'cost' | 'quality' | 'usage'; renderModelos() })
+
+  // Lanzar subagente con el modelo recomendado (agent.launch + hook agent.launch.before).
+  $('reco').addEventListener('click', (e) => {
+    const btn = (e.target as HTMLElement).closest('button[data-launch]') as HTMLElement | null
+    if (!btn) return
+    const model = btn.dataset.launch ?? ''
+    const agent = $<HTMLSelectElement>('launch-agent').value
+    const status = $('launch-status')
+    status.textContent = `Lanzando ${agent} con ${model}…`
+    void orca.plugin
+      .request('agent.launchWithModel', { agent, model }, { timeoutMs: 30_000 })
+      .then((r) => {
+        const res = r as { ok: boolean; terminalId?: string; error?: string }
+        status.textContent = res.ok ? `Agente ${agent} lanzado con ${model} (terminal ${res.terminalId}).` : `No se pudo lanzar: ${res.error ?? 'error'}`
+      })
+      .catch((err) => { status.textContent = `No se pudo lanzar: ${err instanceof Error ? err.message : String(err)}` })
+  })
 
   const tablist = document.querySelector('.tabs') as HTMLElement
   tablist.addEventListener('keydown', (e) => {
