@@ -131,6 +131,13 @@ Gotchas del frame del panel (aprendidos a golpes):
 (`allowance`, `used`, `remaining`, `pack_credits`, `frozen`, `model_limits` por modelo con
 `limit_credits`/`limit_reached`).
 
+## Marca y assets
+
+El isotipo **N** del icono y del cover es la marca de NaN Builders: se usa aquí únicamente para
+identificar compatibilidad (asset oficial servido por `nan.builders`: `apple-touch-icon.png`,
+N pixelada en degradado cian→magenta sobre oscuro). El logotipo y la marca pertenecen a
+NaN Builders / Helmcode; este plugin no es una obra oficial de ellos.
+
 ## License
 
 MIT — ver [LICENSE](LICENSE).
