@@ -3,8 +3,8 @@
   "manifestVersion": 2,
   "id": "nan-usage",
   "name": "NaN Usage",
-  "version": "0.10.0",
-  "description": "Créditos y consumo de NaN Builders en la barra de estado de Orca, con panel de detalle por modelo, alertas de umbral y límites por modelo.",
+  "version": "0.11.0",
+  "description": "Unofficial community plugin: créditos y consumo de NaN Builders en la barra de estado de Orca, con panel de inteligencia de modelos, alertas y subagentes por casuística. Not affiliated with or endorsed by NaN Builders / Helmcode.",
   "author": {
     "name": "svg153",
     "url": "https://github.com/svg153"
@@ -15,17 +15,17 @@
   "icon": "media/icon.png",
   "cover": {
     "path": "media/cover.png",
-    "alt": "NaN Usage: panel lateral con créditos del periodo, totales y desglose por modelo, junto al item de la barra de estado con el porcentaje de créditos."
+    "alt": "NaN Usage (plugin comunitario no oficial): marca propia del plugin junto al rótulo 'unofficial community plugin for Orca'."
   },
   "screenshots": [
     {
-      "path": "media/screenshot-light.png",
-      "alt": "Panel HTML NaN Usage: cabecera con el isotipo oficial, donut de créditos con degradado de marca, cifras del periodo y curva de ritmo diario.",
+      "path": "media/listing-light.png",
+      "alt": "Panel HTML de NaN Usage (plugin comunitario no oficial, marca propia): KPIs, breakdown de cache, créditos por modelo y proyección.",
       "caption": "Resumen: donut de créditos y ritmo diario",
       "theme": "light"
     },
     {
-      "path": "media/screenshot-modelos.png",
+      "path": "media/listing-modelos.png",
       "alt": "Pestaña Modelos: recomendador por caso de uso y catálogo inteligente con coste, casos, capacidades y gasto del mes.",
       "caption": "Modelos: recomendador + catálogo inteligente",
       "theme": "light"
@@ -51,7 +51,7 @@
     "commands": [
       {
         "id": "nan-usage.refresh",
-        "title": "NaN Usage: actualizar créditos"
+        "title": "NaN Usage: refresh credits"
       }
     ],
     "panels": [

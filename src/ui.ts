@@ -1,6 +1,6 @@
-// Lógica del panel HTML (frame aislado de Orca): dashboard al design system oficial de NaN
-// (KPIs, breakdown de cache, credits-by-model, multi-línea, inteligencia de modelos, cost-comparison).
-// Habla con el worker vía window.orca.plugin; sin red propia (CSP del frame).
+// HTML panel logic (Orca isolated frame): dashboard following NaN's official design system
+// (KPIs, cache breakdown, credits-by-model, multi-line, model intelligence, cost comparison).
+// Talks to the worker via window.orca.plugin; no network of its own (frame CSP).
 import { fmtNum, percentOf } from './format'
 import type { NanUsageSnapshot, IntelRow, WindowsPayload } from './protocol'
 import {
@@ -33,16 +33,16 @@ let recoCase: UseCase = 'code'
 let filterCase: '' | UseCase = ''
 let sortBy: 'cost' | 'quality' | 'usage' = 'cost'
 let compare: { ok: boolean; prevMonthTokens?: number; prevMonthCredits?: number; prev30dTokens?: number } | null = null
-/** Estado de la multi-línea para el crosshair. */
+/** Multi-line state for the crosshair. */
 let mlSeries: Array<{ date: string; parts: Array<{ model: string; tokens: number }> }> = []
 let mlRanked: Array<[string, string]> = []
 
 const TABS = ['resumen', 'dias', 'tendencia', 'modelos', 'coste', 'clave']
 const KEY_LABEL: Record<string, string> = {
-  secret: 'secret store del plugin (secrets:own)',
-  env: 'variable de entorno NAN_API_KEY',
-  'providers.json': '~/.copilot/providers.json (BYOK Copilot CLI)',
-  none: 'ninguna — guárdala abajo',
+  secret: 'plugin secret store (secrets:own)',
+  env: 'NAN_API_KEY environment variable',
+  'providers.json': '~/.copilot/providers.json (Copilot CLI BYOK)',
+  none: 'none — save it below',
 }
 const fmtTok = (n: number): string => {
   if (n >= 1e9) return `${(n / 1e9).toFixed(1)}B`
@@ -89,10 +89,10 @@ function renderResumen(): void {
   const hit = bd.cacheHitRate === null ? null : Math.round(bd.cacheHitRate * 100)
   $('bd-range').textContent = s?.credits ? `${s.credits.periodStart} → ${s.credits.periodEnd}` : ''
   $('breakdown').innerHTML = `
-    <div class="cell"><div class="k">Cache hit rate</div><div class="v">${hit === null ? '—' : hit + '%'}</div><div class="s">input desde cache</div></div>
-    <div class="cell"><div class="k"><span class="swatch" style="background:#8b5cf6"></span>New input</div><div class="v">${fmtNum(bd.newInputCr)}</div><div class="s">créditos (est.)</div></div>
-    <div class="cell"><div class="k"><span class="swatch" style="background:#06b6d4"></span>From cache</div><div class="v">${fmtNum(bd.cacheCr)}</div><div class="s">créditos (est.)</div></div>
-    <div class="cell"><div class="k"><span class="swatch" style="background:#f59e0b"></span>Responses</div><div class="v">${fmtNum(bd.responseCr)}</div><div class="s">créditos (est.)</div></div>`
+    <div class="cell"><div class="k">Cache hit rate</div><div class="v">${hit === null ? '—' : hit + '%'}</div><div class="s">input from cache</div></div>
+    <div class="cell"><div class="k"><span class="swatch" style="background:#8b5cf6"></span>New input</div><div class="v">${fmtNum(bd.newInputCr)}</div><div class="s">credits (est.)</div></div>
+    <div class="cell"><div class="k"><span class="swatch" style="background:#06b6d4"></span>From cache</div><div class="v">${fmtNum(bd.cacheCr)}</div><div class="s">credits (est.)</div></div>
+    <div class="cell"><div class="k"><span class="swatch" style="background:#f59e0b"></span>Responses</div><div class="v">${fmtNum(bd.responseCr)}</div><div class="s">credits (est.)</div></div>`
   const tot = bd.newInputCr + bd.cacheCr + bd.responseCr || 1
   $('bd-bar').innerHTML = `
     <i style="width:${(bd.newInputCr / tot) * 100}%;background:#8b5cf6"></i>
@@ -111,11 +111,11 @@ function renderResumen(): void {
       (intelRow?.zdr ? '<span class="badge zdr">ZDR</span>' : '') +
       (intelRow?.ext ? '<span class="badge ext">EXT</span>' : '')
     return `<div class="mrow"><div class="nm"><span class="swatch" style="background:${colors.get(m.model) ?? OTHER_COLOR}"></span><span class="t">${esc(m.model)}</span>${badges}</div><span class="val">${fmtNum(m.credits)} cr</span></div>`
-  }).join('') || '<div class="empty">Sin datos por modelo.</div>'
+  }).join('') || '<div class="empty">No per-model data.</div>'
   if (s?.credits) {
     const pr = projection(s.history ?? [], s.credits)
-    $('cr-renew').textContent = `renueva en ${pr.daysLeft} d`
-    $('cr-foot').textContent = `${fmtNum(s.credits.used)} / ${fmtNum(s.credits.allowance)} cr usados · quedan ${fmtNum(s.credits.remaining)} · periodo ${s.credits.periodStart} → ${s.credits.periodEnd}${s.credits.frozen ? ' · CONGELADO' : ''}`
+    $('cr-renew').textContent = `renews in ${pr.daysLeft} d`
+    $('cr-foot').textContent = `${fmtNum(s.credits.used)} / ${fmtNum(s.credits.allowance)} cr used · left ${fmtNum(s.credits.remaining)} · periodo ${s.credits.periodStart} → ${s.credits.periodEnd}${s.credits.frozen ? ' · FROZEN' : ''}`
     const curTok = s.totals?.totalTokens ?? 0
     const prevTok = compare?.prevMonthTokens
     if (prevTok && prevTok > 0) {
@@ -130,11 +130,11 @@ function renderResumen(): void {
     const hot = pr.projectedPct !== null && pr.projectedPct >= 100
     const warm = pr.projectedPct !== null && pr.projectedPct >= 85 && !hot
     proj.innerHTML = `
-      <div class="cell"><div class="v">${fmtNum(pr.dailyAvg)}</div><div class="k">cr/día</div></div>
-      <div class="cell ${hot ? 'hot' : warm ? 'warm' : ''}"><div class="v">${pr.projectedPct === null ? '—' : pr.projectedPct + '%'}</div><div class="k">al cierre</div></div>
-      <div class="cell"><div class="v">${pr.daysLeft}</div><div class="k">días al cierre</div></div>
-      <div class="cell ${pr.exhaustInDays !== null && pr.exhaustInDays <= pr.daysLeft ? 'hot' : ''}"><div class="v">${pr.exhaustInDays === null ? '∞' : pr.exhaustInDays + ' d'}</div><div class="k">hasta agotar</div></div>`
-  } else proj.innerHTML = '<div class="empty">Sin histórico para proyectar.</div>'
+      <div class="cell"><div class="v">${fmtNum(pr.dailyAvg)}</div><div class="k">cr/day</div></div>
+      <div class="cell ${hot ? 'hot' : warm ? 'warm' : ''}"><div class="v">${pr.projectedPct === null ? '—' : pr.projectedPct + '%'}</div><div class="k">at close</div></div>
+      <div class="cell"><div class="v">${pr.daysLeft}</div><div class="k">days to close</div></div>
+      <div class="cell ${pr.exhaustInDays !== null && pr.exhaustInDays <= pr.daysLeft ? 'hot' : ''}"><div class="v">${pr.exhaustInDays === null ? '∞' : pr.exhaustInDays + ' d'}</div><div class="k">until exhausted</div></div>`
+  } else proj.innerHTML = '<div class="empty">No history to project.</div>'
 }
 
 function visibleHistory(): NanUsageSnapshot['history'] {
@@ -143,9 +143,9 @@ function visibleHistory(): NanUsageSnapshot['history'] {
   if (isolated) {
     const top = new Set(colorsFor(snapshot?.history ?? []).keys())
     hist = hist.map((d) => {
-      if (isolated === 'otros') {
+      if (isolated === 'other') {
         const rest = (d.parts ?? []).filter((p) => !top.has(p.model)).reduce((a, p) => a + p.credits, 0)
-        return { date: d.date, credits: rest, parts: rest > 0 ? [{ model: 'otros', credits: rest }] : [] }
+        return { date: d.date, credits: rest, parts: rest > 0 ? [{ model: 'other', credits: rest }] : [] }
       }
       const p = (d.parts ?? []).find((x) => x.model === isolated)
       return { date: d.date, credits: p ? p.credits : 0, parts: p ? [p] : [] }
@@ -164,7 +164,7 @@ function renderDias(): void {
       const dim = isolated !== null && !active
       return `<button class="item${dim ? ' dim' : ''}" data-model="${esc(m)}" aria-pressed="${active}"><span class="swatch" style="background:${c}"></span>${esc(m)}</button>`
     }).join('') +
-    `<button class="item${isolated !== null && isolated !== 'otros' ? ' dim' : ''}" data-model="otros" aria-pressed="${isolated === 'otros'}"><span class="swatch" style="background:${OTHER_COLOR}"></span>otros</button>`
+    `<button class="item${isolated !== null && isolated !== 'other' ? ' dim' : ''}" data-model="other" aria-pressed="${isolated === 'other'}"><span class="swatch" style="background:${OTHER_COLOR}"></span>other</button>`
   $('chart').innerHTML = stacks.map((d) =>
     `<div class="colwrap"><div class="col" style="height:${d.heightPct.toFixed(1)}%">` +
     d.segs.map((g) => `<div class="seg" tabindex="0" style="height:${g.sharePct.toFixed(1)}%;background:${g.color}" data-model="${esc(g.model)}" data-credits="${g.credits}" data-date="${esc(d.date)}" aria-label="${esc(g.model)} ${fmtNum(g.credits)} cr ${esc(d.date)}"></div>`).join('') +
@@ -205,8 +205,8 @@ function renderModelos(): void {
   const rows = intel.map(asRanked)
   const picks = recommendFor(recoCase, rows).slice(0, 3)
   $('reco').innerHTML = picks.map((p, i) =>
-    `<div class="pick"><span class="rank">#${i + 1}</span><div style="flex:1"><b>${esc(p.name)}</b> ${p.free ? '<span class="badge free">FREE</span>' : ''}<div class="why">${esc(p.blurb)} · ${p.effectiveCr !== null ? fmtNum(p.effectiveCr) + ' cr/1M observado' : p.blendCr !== null ? fmtNum(p.blendCr) + ' cr/1M blend' : 'rates n/d'} · tier ${p.tier}</div></div><button data-launch="${esc(p.id)}" title="Lanzar un agente ya configurado con este modelo">${esc(t('launch'))}</button></div>`
-  ).join('') || '<div class="empty">Sin modelos para ese caso.</div>'
+    `<div class="pick"><span class="rank">#${i + 1}</span><div style="flex:1"><b>${esc(p.name)}</b> ${p.free ? '<span class="badge free">FREE</span>' : ''}<div class="why">${esc(p.blurb)} · ${p.effectiveCr !== null ? fmtNum(p.effectiveCr) + ' cr/1M observed' : p.blendCr !== null ? fmtNum(p.blendCr) + ' cr/1M blend' : 'rates n/a'} · tier ${p.tier}</div></div><button data-launch="${esc(p.id)}" title="Launch an agent pre-configured with this model">${esc(t('launch'))}</button></div>`
+  ).join('') || '<div class="empty">No models for that case.</div>'
 
   let list = rows
   if (filterCase) list = list.filter((r) => r.useCases.includes(filterCase))
@@ -228,7 +228,7 @@ function renderModelos(): void {
       <td class="num">${fmtNum(r.usedCredits)}</td>
       <td class="num">${r.contextWindow ? fmtTok(r.contextWindow) : '—'}</td>
     </tr>`
-  }).join('') || '<tr><td colspan="5" class="empty">Sin modelos.</td></tr>'
+  }).join('') || '<tr><td colspan="5" class="empty">No models.</td></tr>'
 }
 
 function renderCoste(): void {
@@ -322,25 +322,25 @@ function wire(): void {
   $<HTMLSelectElement>('reco-case').innerHTML = caseOpts
   $<HTMLSelectElement>('reco-case').value = recoCase
   $<HTMLSelectElement>('reco-case').addEventListener('change', (e) => { recoCase = (e.target as HTMLSelectElement).value as UseCase; renderModelos() })
-  $<HTMLSelectElement>('filter-case').innerHTML = `<option value="">Todos los casos</option>` + caseOpts
+  $<HTMLSelectElement>('filter-case').innerHTML = `<option value="">All cases</option>` + caseOpts
   $<HTMLSelectElement>('filter-case').addEventListener('change', (e) => { filterCase = (e.target as HTMLSelectElement).value as '' | UseCase; renderModelos() })
   $<HTMLSelectElement>('sort-by').addEventListener('change', (e) => { sortBy = (e.target as HTMLSelectElement).value as 'cost' | 'quality' | 'usage'; renderModelos() })
 
-  // Lanzar subagente con el modelo recomendado (agent.launch + hook agent.launch.before).
+  // Launch a subagent with the recommended model (agent.launch + agent.launch.before hook).
   $('reco').addEventListener('click', (e) => {
     const btn = (e.target as HTMLElement).closest('button[data-launch]') as HTMLElement | null
     if (!btn) return
     const model = btn.dataset.launch ?? ''
     const agent = $<HTMLSelectElement>('launch-agent').value
     const status = $('launch-status')
-    status.textContent = `Lanzando ${agent} con ${model}…`
+    status.textContent = `Launching ${agent} with ${model}…`
     void orca.plugin
       .request('agent.launchWithModel', { agent, model }, { timeoutMs: 30_000 })
       .then((r) => {
         const res = r as { ok: boolean; terminalId?: string; error?: string }
-        status.textContent = res.ok ? `Agente ${agent} lanzado con ${model} (terminal ${res.terminalId}).` : `No se pudo lanzar: ${res.error ?? 'error'}`
+        status.textContent = res.ok ? `Agent ${agent} launched with ${model} (terminal ${res.terminalId}).` : `Could not launch: ${res.error ?? 'error'}`
       })
-      .catch((err) => { status.textContent = `No se pudo lanzar: ${err instanceof Error ? err.message : String(err)}` })
+      .catch((err) => { status.textContent = `Could not launch: ${err instanceof Error ? err.message : String(err)}` })
   })
 
   const tablist = document.querySelector('.tabs') as HTMLElement
@@ -363,7 +363,7 @@ function wire(): void {
   chart.addEventListener('focusin', (e) => { const s = (e.target as HTMLElement).closest('.seg') as HTMLElement | null; if (s) { const r = s.getBoundingClientRect(); showTip(s, r.left + r.width / 2, r.top) } })
   chart.addEventListener('focusout', hideTip)
 
-  // Crosshair sobre la multi-línea: línea vertical + tooltip con los valores del día.
+  // Crosshair over the multi-line: vertical line + tooltip with the day's values.
   const ml = $('ml')
   ml.addEventListener('mousemove', (e) => {
     if (mlSeries.length === 0) return

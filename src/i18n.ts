@@ -1,42 +1,42 @@
-// i18n ligero del panel (ES/EN). Cubre tabs, títulos de sección, botones y KPIs (nodos estáticos
-// con data-i18n) y las cadenas dinámicas principales vía t(). El idioma por defecto sigue
-// orca.locale si está disponible; el usuario puede forzarlo con el selector de la cabecera.
-export type Lang = 'es' | 'en'
+// Lightweight panel i18n. English is the source language (international repo); Spanish is a
+// translation. Covers static nodes marked data-i18n plus the main dynamic strings via t().
+// Default follows orca.locale; the user can force it with the header selector (persisted).
+export type Lang = 'en' | 'es'
 
-const DICT: Record<string, { es: string; en: string }> = {
-  'tab.resumen': { es: 'Resumen', en: 'Overview' },
-  'tab.dias': { es: 'Días', en: 'Days' },
-  'tab.tendencia': { es: 'Tendencia', en: 'Trend' },
-  'tab.modelos': { es: 'Modelos', en: 'Models' },
-  'tab.coste': { es: 'Coste', en: 'Cost' },
-  'tab.clave': { es: 'Clave', en: 'Key' },
-  'refresh': { es: 'Actualizar', en: 'Refresh' },
-  'refreshing': { es: 'Actualizando…', en: 'Refreshing…' },
-  'kpi.total': { es: 'Total', en: 'Total' },
-  'kpi.30d': { es: '30 días', en: '30 days' },
-  'kpi.24h': { es: '24 horas', en: '24 hours' },
-  'bd.title': { es: 'Usage breakdown', en: 'Usage breakdown' },
-  'cr.title': { es: 'Créditos del periodo', en: 'Period credits' },
-  'proj.title': { es: 'Proyección', en: 'Projection' },
-  'ml.title': { es: 'Model usage (tokens/día)', en: 'Model usage (tokens/day)' },
-  'reco.title': { es: 'Recomendador', en: 'Recommender' },
-  'cat.title': { es: 'Catálogo inteligente', en: 'Smart catalog' },
-  'cost.title': { es: 'Cost comparison', en: 'Cost comparison' },
-  'key.title': { es: 'API key', en: 'API key' },
-  'export': { es: 'Exportar CSV', en: 'Export CSV' },
-  'launch': { es: 'Lanzar', en: 'Launch' },
-  'savekey': { es: 'Guardar clave', en: 'Save key' },
-  'reco.case': { es: '¿Para qué caso?', en: 'For which case?' },
-  'reco.with': { es: 'Lanzar con', en: 'Launch with' },
-  'empty': { es: 'Sin datos.', en: 'No data.' },
-  'vs.prev': { es: 'vs mes anterior', en: 'vs last month' },
+const DICT: Record<string, { en: string; es: string }> = {
+  'tab.resumen': { en: 'Overview', es: 'Resumen' },
+  'tab.dias': { en: 'Days', es: 'Días' },
+  'tab.tendencia': { en: 'Trend', es: 'Tendencia' },
+  'tab.modelos': { en: 'Models', es: 'Modelos' },
+  'tab.coste': { en: 'Cost', es: 'Coste' },
+  'tab.clave': { en: 'Key', es: 'Clave' },
+  'refresh': { en: 'Refresh', es: 'Actualizar' },
+  'refreshing': { en: 'Refreshing…', es: 'Actualizando…' },
+  'kpi.total': { en: 'Total', es: 'Total' },
+  'kpi.30d': { en: '30 days', es: '30 días' },
+  'kpi.24h': { en: '24 hours', es: '24 horas' },
+  'bd.title': { en: 'Usage breakdown', es: 'Desglose de uso' },
+  'cr.title': { en: 'Period credits', es: 'Créditos del periodo' },
+  'proj.title': { en: 'Projection', es: 'Proyección' },
+  'ml.title': { en: 'Model usage (tokens/day)', es: 'Uso por modelo (tokens/día)' },
+  'reco.title': { en: 'Recommender', es: 'Recomendador' },
+  'cat.title': { en: 'Smart catalog', es: 'Catálogo inteligente' },
+  'cost.title': { en: 'Cost comparison', es: 'Comparativa de coste' },
+  'key.title': { en: 'API key', es: 'API key' },
+  'export': { en: 'Export CSV', es: 'Exportar CSV' },
+  'launch': { en: 'Launch', es: 'Lanzar' },
+  'savekey': { en: 'Save key', es: 'Guardar clave' },
+  'reco.case': { en: 'For which case?', es: '¿Para qué caso?' },
+  'reco.with': { en: 'Launch with', es: 'Lanzar con' },
+  'empty': { en: 'No data.', es: 'Sin datos.' },
+  'vs.prev': { en: 'vs last month', es: 'vs mes anterior' },
 }
 
-let lang: Lang = 'es'
+let lang: Lang = 'en'
 
 export function setLang(l: Lang): void {
   lang = l
-  try { localStorage.setItem('nanusage.lang', l) } catch { /* sin storage */ }
+  try { localStorage.setItem('nanusage.lang', l) } catch { /* no storage */ }
   for (const el of Array.from(document.querySelectorAll('[data-i18n]'))) {
     const key = el.getAttribute('data-i18n') ?? ''
     const entry = DICT[key]
@@ -54,7 +54,7 @@ export function initLang(): Lang {
   if (saved === 'es' || saved === 'en') lang = saved
   else {
     const locale = (window as unknown as { orca?: { locale?: string } }).orca?.locale ?? ''
-    lang = locale.toLowerCase().startsWith('en') ? 'en' : 'es'
+    lang = locale.toLowerCase().startsWith('es') ? 'es' : 'en'
   }
   return lang
 }

@@ -1,7 +1,7 @@
-// El contrato panel <-> worker, declarado una vez: src/panel.tsx y src/worker.ts lo leen ambos.
+// The panel <-> worker contract, declared once: read by both src/ui.ts and src/worker.ts.
 export {}
 
-/** Snapshot de uso de NaN Builders que el worker obtiene de `GET /v1/usage`. */
+/** NaN Builders usage snapshot the worker obtains from `GET /v1/usage`. */
 export interface NanUsageSnapshot {
   ok: boolean
   error?: string
@@ -39,19 +39,19 @@ export interface NanUsageSnapshot {
     limitCredits: number | null
     limitReached: boolean
   }>
-  /** Créditos por día de la ventana (últimos días), ascendente, con el desglose por modelo. */
+  /** Credits per day of the window (last days), ascending, with per-model breakdown. */
   history?: Array<{
     date: string
     credits: number
     parts: Array<{ model: string; credits: number }>
   }>
-  /** True cuando no hay API key en ningún origen: la barra avisa y el panel guía. */
+  /** True when no API key in any source: the bar warns and the panel guides. */
   missingKey?: boolean
-  /** Tokens all-time (data.all_time) para la KPI card TOTAL. */
+  /** All-time tokens (data.all_time) for the TOTAL KPI card. */
   allTimeTokens?: number
 }
 
-/** Fila de inteligencia de modelo: intel curada + capacidades + usage real. */
+/** Model intelligence row: curated intel + capabilities + real usage. */
 export interface IntelRow {
   id: string
   name: string
@@ -74,13 +74,13 @@ export interface IntelRow {
   tools: boolean
 }
 
-/** Ventanas 24h/30d + serie diaria×modelo de 30d para KPIs y multi-línea. */
+/** 24h/30d windows + 30d day×model series for KPIs and multi-line. */
 export interface WindowsPayload {
   ok: boolean
   error?: string
   h24?: { totalTokens: number; credits: number; apiRequests: number; cachedTokens: number; promptTokens: number; completionTokens: number }
   d30?: { totalTokens: number; credits: number; apiRequests: number; cachedTokens: number; promptTokens: number; completionTokens: number }
-  /** serie 30d: date → model → tokens (para multi-línea). */
+  /** 30d series: date → model → tokens (for multi-line). */
   series?: Array<{ date: string; parts: Array<{ model: string; tokens: number }> }>
 }
 
@@ -90,20 +90,20 @@ declare module 'orca' {
     'usage.get': { output: NanUsageSnapshot }
     /** Force a fetch from `/v1/usage`, refresh the status bar item and answer. */
     'usage.refresh': { output: NanUsageSnapshot }
-    /** Guarda la API key en el secret store del plugin (`secrets:own`). */
+    /** Save the API key into the plugin secret store (`secrets:own`). */
     'key.set': { input: { value: string }; output: { ok: boolean; source: string; error?: string } }
-    /** De dónde obtiene el worker la API key ahora mismo. */
+    /** Where the worker currently gets the API key from. */
     'key.status': { output: { source: string } }
-    /** Inteligencia de modelos: intel curada + capacidades /v1/models + usage real. */
+    /** Model intelligence: curated intel + /v1/models capabilities + real usage. */
     'models.intel': { output: { rows: IntelRow[] } }
-    /** Ventanas 24h/30d + serie 30d (KPIs y multi-línea). */
+    /** 24h/30d windows + 30d series (KPIs and multi-line). */
     'usage.windows': { output: WindowsPayload }
-    /** Lanza un agente existente ya configurado con el modelo recomendado (agent.launch + hook). */
+    /** Launch an existing agent pre-configured with the recommended model (agent.launch + hook). */
     'agent.launchWithModel': {
       input: { agent: string; model: string; prompt?: string }
       output: { ok: boolean; terminalId?: string; error?: string }
     }
-    /** Comparativa con el mes anterior y los 30 d previos (deltas de las KPIs). */
+    /** Comparison with previous month and previous 30 d (KPI deltas). */
     'usage.compare': {
       output: { ok: boolean; prevMonthTokens?: number; prevMonthCredits?: number; prev30dTokens?: number }
     }

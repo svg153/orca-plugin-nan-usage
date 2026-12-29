@@ -135,31 +135,31 @@
   </head>
   <body>
     <header>
-      <img src="media/icon.png" alt="Isotipo de NaN Builders" />
+      <img src="media/icon.png" alt="NaN Usage logo (community plugin)" />
       <h1>NaN Usage</h1>
       <span class="grow"></span>
       <span id="dot" class="dot"></span>
-      <select id="lang" aria-label="Idioma"><option value="es">ES</option><option value="en">EN</option></select>
+      <select id="lang" aria-label="Language"><option value="en">EN</option><option value="es">ES</option></select>
       <button id="refresh" data-i18n="refresh">Actualizar</button>
     </header>
 
     <div id="banner" class="banner" role="alert"></div>
-    <div id="keycallout" class="callout" hidden><b>Falta la API key.</b> Pégala en la pestaña Clave y pulsa «Guardar clave».</div>
+    <div id="keycallout" class="callout" hidden><b>Missing API key.</b> Paste it in the Key tab and press "Save key".</div>
 
-    <div class="tabs" role="tablist" aria-label="Vistas">
-      <button role="tab" id="tab-resumen" aria-controls="pan-resumen" aria-selected="true" data-i18n="tab.resumen">Resumen</button>
-      <button role="tab" id="tab-dias" aria-controls="pan-dias" aria-selected="false" data-i18n="tab.dias">Días</button>
-      <button role="tab" id="tab-tendencia" aria-controls="pan-tendencia" aria-selected="false" data-i18n="tab.tendencia">Tendencia</button>
-      <button role="tab" id="tab-modelos" aria-controls="pan-modelos" aria-selected="false" data-i18n="tab.modelos">Modelos</button>
-      <button role="tab" id="tab-coste" aria-controls="pan-coste" aria-selected="false" data-i18n="tab.coste">Coste</button>
-      <button role="tab" id="tab-clave" aria-controls="pan-clave" aria-selected="false" data-i18n="tab.clave">Clave</button>
+    <div class="tabs" role="tablist" aria-label="Views">
+      <button role="tab" id="tab-resumen" aria-controls="pan-resumen" aria-selected="true" data-i18n="tab.resumen">Overview</button>
+      <button role="tab" id="tab-dias" aria-controls="pan-dias" aria-selected="false" data-i18n="tab.dias">Days</button>
+      <button role="tab" id="tab-tendencia" aria-controls="pan-tendencia" aria-selected="false" data-i18n="tab.tendencia">Trend</button>
+      <button role="tab" id="tab-modelos" aria-controls="pan-modelos" aria-selected="false" data-i18n="tab.modelos">Models</button>
+      <button role="tab" id="tab-coste" aria-controls="pan-coste" aria-selected="false" data-i18n="tab.coste">Cost</button>
+      <button role="tab" id="tab-clave" aria-controls="pan-clave" aria-selected="false" data-i18n="tab.clave">Key</button>
     </div>
 
     <section role="tabpanel" id="pan-resumen" aria-labelledby="tab-resumen">
       <div class="kpis">
         <div class="kpi"><div class="k" data-i18n="kpi.total">Total</div><div class="v" id="kpi-total">—</div></div>
-        <div class="kpi"><div class="k" data-i18n="kpi.30d">30 días</div><div class="v" id="kpi-30d">—</div></div>
-        <div class="kpi"><div class="k" data-i18n="kpi.24h">24 horas</div><div class="v" id="kpi-24h">—</div></div>
+        <div class="kpi"><div class="k" data-i18n="kpi.30d">30 days</div><div class="v" id="kpi-30d">—</div></div>
+        <div class="kpi"><div class="k" data-i18n="kpi.24h">24 hours</div><div class="v" id="kpi-24h">—</div></div>
       </div>
       <div class="card">
         <h2><span data-i18n="bd.title">Usage breakdown</span> <span class="xs muted" id="bd-range"></span></h2>
@@ -167,7 +167,7 @@
         <div class="bar" id="bd-bar"></div>
       </div>
       <div class="card">
-        <h2><span data-i18n="cr.title">Créditos del periodo</span> <span class="xs muted" id="cr-renew"></span></h2>
+        <h2><span data-i18n="cr.title">Period credits</span> <span class="xs muted" id="cr-renew"></span></h2>
         <div class="credits">
           <div class="donut">
             <svg viewBox="0 0 120 120" width="120" height="120" aria-hidden="true">
@@ -181,22 +181,22 @@
         </div>
         <div class="xs muted" id="cr-foot" style="margin-top:8px"></div>
       </div>
-      <div class="card"><h2><span data-i18n="proj.title">Proyección</span></h2><div class="proj" id="proj"></div></div>
+      <div class="card"><h2><span data-i18n="proj.title">Projection</span></h2><div class="proj" id="proj"></div></div>
     </section>
 
     <section role="tabpanel" id="pan-dias" aria-labelledby="tab-dias" hidden>
       <div class="toolbar">
-        <div class="ranges" id="ranges" role="group" aria-label="Rango">
+        <div class="ranges" id="ranges" role="group" aria-label="Range">
           <button data-range="7" aria-pressed="false">7 d</button>
           <button data-range="14" aria-pressed="true">14 d</button>
-          <button data-range="0" aria-pressed="false">Mes</button>
+          <button data-range="0" aria-pressed="false">Month</button>
         </div>
-        <button id="export" data-i18n="export">Exportar CSV</button>
+        <button id="export" data-i18n="export">Export CSV</button>
       </div>
       <div class="legend" id="legend"></div>
       <div class="chart" id="chart"></div>
       <div class="xlabels" id="xlabels"></div>
-      <p class="xs muted" style="margin:8px 0 0">Altura = créditos del día; color = modelo. Clic en la leyenda para aislar.</p>
+      <p class="xs muted" style="margin:8px 0 0">Height = credits per day; color = model. Click a legend item to isolate.</p>
     </section>
 
     <section role="tabpanel" id="pan-tendencia" aria-labelledby="tab-tendencia" hidden>
@@ -210,11 +210,11 @@
 
     <section role="tabpanel" id="pan-modelos" aria-labelledby="tab-modelos" hidden>
       <div class="card">
-        <h2><span data-i18n="reco.title">Recomendador</span></h2>
+        <h2><span data-i18n="reco.title">Recommender</span></h2>
         <div class="toolbar">
-          <label class="xs muted" for="reco-case" data-i18n="reco.case">¿Para qué caso?</label>
+          <label class="xs muted" for="reco-case" data-i18n="reco.case">For which case?</label>
           <select id="reco-case"></select>
-          <label class="xs muted" for="launch-agent" data-i18n="reco.with">Lanzar con</label>
+          <label class="xs muted" for="launch-agent" data-i18n="reco.with">Launch with</label>
           <select id="launch-agent">
             <option value="pi">Pi</option>
             <option value="copilot">Copilot CLI</option>
@@ -224,47 +224,47 @@
         <div id="launch-status" class="xs muted"></div>
       </div>
       <div class="card">
-        <h2><span data-i18n="cat.title">Catálogo inteligente</span></h2>
+        <h2><span data-i18n="cat.title">Smart catalog</span></h2>
         <div class="toolbar">
-          <select id="filter-case" aria-label="Filtrar por caso de uso"></select>
-          <select id="sort-by" aria-label="Ordenar">
-            <option value="cost">Menor coste</option>
-            <option value="quality">Mejor calidad</option>
-            <option value="usage">Más gasto este mes</option>
+          <select id="filter-case" aria-label="Filter by use case"></select>
+          <select id="sort-by" aria-label="Sort">
+            <option value="cost">Lowest cost</option>
+            <option value="quality">Best quality</option>
+            <option value="usage">Most spend this month</option>
           </select>
         </div>
         <table>
-          <thead><tr><th>Modelo</th><th>Cap</th><th class="num">cr/1M</th><th class="num">Gasto mes</th><th class="num">Ctx</th></tr></thead>
+          <thead><tr><th>Model</th><th>Cap</th><th class="num">cr/1M</th><th class="num">Month spend</th><th class="num">Ctx</th></tr></thead>
           <tbody id="intel"></tbody>
         </table>
-        <p class="xs muted" style="margin:8px 0 0">cr/1M = coste efectivo observado (usage real); «blend» = rates publicados. ZDR/EXT/free según nan.builders/model-guide.</p>
+        <p class="xs muted" style="margin:8px 0 0">cr/1M = observed effective cost (real usage); "blend" = published rates. ZDR/EXT/free per nan.builders/model-guide.</p>
       </div>
     </section>
 
     <section role="tabpanel" id="pan-coste" aria-labelledby="tab-coste" hidden>
       <div class="card">
-        <h2><span data-i18n="cost.title">Cost comparison</span> <span class="xs muted">estimado a precios de lista</span></h2>
+        <h2><span data-i18n="cost.title">Cost comparison</span> <span class="xs muted">estimated at list prices</span></h2>
         <table>
-          <thead><tr><th>Provider / modelo</th><th class="num">24 h</th><th class="num">30 d</th><th class="num">Mes</th></tr></thead>
+          <thead><tr><th>Provider / modelo</th><th class="num">24 h</th><th class="num">30 d</th><th class="num">Month</th></tr></thead>
           <tbody id="cost"></tbody>
         </table>
-        <p class="xs muted" style="margin:8px 0 0">Estimación de tu uso (input/output tokens) a precios de lista de otros vendors (models.dev), sin descuentos de cache. NaN descuenta de tu pool de créditos a sus propias rates.</p>
+        <p class="xs muted" style="margin:8px 0 0">Estimate of your usage (input/output tokens) at other vendors' list prices (models.dev), without cache discounts. NaN draws from your credit pool at its own rates.</p>
       </div>
     </section>
 
     <section role="tabpanel" id="pan-clave" aria-labelledby="tab-clave" hidden>
       <div class="card">
         <h2><span data-i18n="key.title">API key</span></h2>
-        <div class="xs muted" style="margin-bottom:6px">Fuente actual: <span id="keysrc">…</span></div>
+        <div class="xs muted" style="margin-bottom:6px">Current source: <span id="keysrc">…</span></div>
         <input id="keyinput" type="password" placeholder="nan-…" autocomplete="off" aria-label="API key de NaN" />
-        <div style="margin-top:8px"><button id="keysave" class="primary" data-i18n="savekey">Guardar clave</button></div>
+        <div style="margin-top:8px"><button id="keysave" class="primary" data-i18n="savekey">Save key</button></div>
         <div id="keyerr" class="err" hidden></div>
-        <div class="xs muted" style="margin-top:8px">Cifrada en el secret store de Orca; preferencia sobre NAN_API_KEY y providers.json.</div>
+        <div class="xs muted" style="margin-top:8px">Encrypted in Orca's secret store; takes precedence over NAN_API_KEY and providers.json.</div>
       </div>
     </section>
 
     <div id="tip"></div>
-    <footer>Fuente: GET /v1/usage + /v1/models · rates y casos: nan.builders/model-guide · refresh/umbrales en Settings → NaN Usage.</footer>
+    <footer>Source: GET /v1/usage + /v1/models · rates & cases: nan.builders/model-guide · refresh/thresholds in Settings → NaN Usage.</footer>
     <script type="module" src="src/ui.ts"></script>
   </body>
 </html>

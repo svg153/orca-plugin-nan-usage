@@ -1,24 +1,24 @@
-// Helpers puros de la vista HTML del panel: paleta por modelo, columnas apiladas,
-// paths SVG del área y del donut. Sin DOM y sin node:* → testeable en Node y usable en el frame.
+// Pure helpers for the panel HTML view: per-model palette, stacked columns,
+// area and donut SVG paths. No DOM and no node:* → testable in Node and usable in the frame.
 import { rankModels, type HistoryDay } from './format'
 import type { NanUsageSnapshot } from './protocol'
 
-/** Paleta real por modelo (el frame HTML sí da color libre, a diferencia del components).
- *  Primero la rampa de marca de NaN (violeta/cian/magenta), luego verdes/ámbar/azul/rojo/lime.
- *  Saturation media para leer bien en light y dark. */
+/** Real per-model palette (the HTML frame gives free color, unlike components).
+ *  NaN brand ramp first (violet/cyan/magenta), then green/amber/blue/red/lime.
+ *  Medium saturation to read well in light and dark. */
 export const MODEL_COLORS = [
-  '#8b5cf6', // violeta (marca)
-  '#06b6d4', // cian (marca)
-  '#d946ef', // magenta (marca)
-  '#22c55e', // verde
-  '#f59e0b', // ámbar
-  '#3b82f6', // azul
-  '#ef4444', // rojo
+  '#8b5cf6', // violet (brand)
+  '#06b6d4', // cyan (brand)
+  '#d946ef', // magenta (brand)
+  '#22c55e', // green
+  '#f59e0b', // amber
+  '#3b82f6', // blue
+  '#ef4444', // red
   '#84cc16', // lime
 ]
-export const OTHER_COLOR = '#94a3b8' // slate para «otros»
+export const OTHER_COLOR = '#94a3b8' // slate for «other»
 
-/** modelo → color, por ranking global de créditos; el resto cae en «otros». */
+/** model → color by global credit ranking; the rest falls into «other». */
 export function colorsFor(history: HistoryDay[]): Map<string, string> {
   const ranked = rankModels(history, MODEL_COLORS.length)
   return new Map(ranked.map((m, i) => [m, MODEL_COLORS[i]]))
@@ -27,7 +27,7 @@ export function colorsFor(history: HistoryDay[]): Map<string, string> {
 export type StackSeg = { model: string; color: string; credits: number; sharePct: number }
 export type StackDay = { date: string; total: number; heightPct: number; segs: StackSeg[] }
 
-/** Columnas apiladas: altura de la columna = total/max; dentro, cada modelo su share. */
+/** Stacked columns: column height = total/max; within, each model its share. */
 export function stacksFor(history: HistoryDay[], colors: Map<string, string>): StackDay[] {
   const max = Math.max(...history.map((d) => d.credits), 1)
   return history.map((d) => {
@@ -46,7 +46,7 @@ export function stacksFor(history: HistoryDay[], colors: Map<string, string>): S
   })
 }
 
-/** Path SVG de línea + área cerrada para los totales diarios (w×h, eje y invertido). */
+/** SVG line + closed area path for daily totals (w×h, inverted y axis). */
 export function areaPaths(values: number[], w: number, h: number): { line: string; area: string } {
   if (values.length === 0) return { line: '', area: '' }
   const max = Math.max(...values, 1)
@@ -61,14 +61,14 @@ export function areaPaths(values: number[], w: number, h: number): { line: strin
   return { line, area }
 }
 
-/** Donut de créditos: circunferencia y dash para el arco consumido. */
+/** Credit donut: circumference and dash for the consumed arc. */
 export function donut(pct: number, r: number): { circumference: number; dash: number } {
   const circumference = 2 * Math.PI * r
   const clamped = Math.max(0, Math.min(100, pct))
   return { circumference, dash: (clamped / 100) * circumference }
 }
 
-/** Escapa texto para innerHTML (los ids de modelo vienen de la API). */
+/** Escape text for innerHTML (model ids come from the API). */
 export function esc(s: string): string {
   return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c] as string)
 }
@@ -81,7 +81,7 @@ export type Projection = {
   exhaustInDays: number | null
 }
 
-/** Burn-rate: ritmo medio reciente y proyección al cierre del periodo / agotamiento. */
+/** Burn-rate: recent average pace and projection to period close / exhaustion. */
 export function projection(
   history: HistoryDay[],
   credits: { used: number; remaining: number; allowance: number; periodEnd: string },
@@ -97,7 +97,7 @@ export function projection(
   return { dailyAvg, daysLeft, projectedEnd, projectedPct, exhaustInDays }
 }
 
-/** CSV del desglose día×modelo para exportar (orca.files.saveAs). */
+/** CSV of the day×model breakdown for export (orca.files.saveAs). */
 export function historyCsv(history: HistoryDay[]): string {
   const cell = (s: string) => (/[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s)
   const lines = ['date,model,credits']

@@ -1,8 +1,8 @@
-// Helpers puros compartidos por el worker y el panel (sin dependencias de Node ni de Orca:
-// el panel vive en un frame sandboxed donde no existen los módulos `node:*`).
+// Pure helpers shared by worker and panel (no Node or Orca dependencies:
+// the panel lives in a sandboxed frame where `node:*` modules don't exist).
 import type { NanUsageSnapshot } from './protocol'
 
-/** Formatea números grandes al estilo del script nan-usage (B/M/k). */
+/** Format large numbers nan-usage style (B/M/k). */
 export function fmtNum(n: number): string {
   if (!Number.isFinite(n)) return '?'
   const abs = Math.abs(n)
@@ -12,13 +12,13 @@ export function fmtNum(n: number): string {
   return String(Math.round(n))
 }
 
-/** % de créditos consumidos del periodo; null sin datos de créditos. */
+/** % of period credits consumed; null when no credit data. */
 export function percentOf(s: NanUsageSnapshot | null): number | null {
   if (!s || !s.credits || s.credits.allowance <= 0) return null
   return Math.round((s.credits.used / s.credits.allowance) * 100)
 }
 
-/** Color según el % consumido: <70 success, 70-90 warning, >90 danger. */
+/** Tone by % consumed: <70 success, 70-90 warning, >90 danger. */
 export function toneFor(p: number | null): 'neutral' | 'success' | 'warning' | 'danger' {
   if (p === null) return 'neutral'
   if (p >= 90) return 'danger'
@@ -26,7 +26,7 @@ export function toneFor(p: number | null): 'neutral' | 'success' | 'warning' | '
   return 'success'
 }
 
-/** Texto del item de la barra de estado (≤64 caracteres). */
+/** Status bar item text (≤64 chars). */
 export function statusText(s: NanUsageSnapshot): string {
   if (s.missingKey) return 'NaN: falta API key'
   if (!s.ok || !s.credits) return 'NaN —'
@@ -35,13 +35,13 @@ export function statusText(s: NanUsageSnapshot): string {
   return `NaN ${fmtNum(used)}/${fmtNum(allowance)} cr · ${pct}%`.slice(0, 64)
 }
 
-/** Color del item de la barra de estado. */
+/** Status bar item tone. */
 export function statusTone(s: NanUsageSnapshot): 'neutral' | 'success' | 'warning' | 'danger' {
   if (s.missingKey) return 'warning'
   return toneFor(percentOf(s))
 }
 
-/** Tooltip del item (≤256 caracteres): periodo, usados, restantes y top de modelos. */
+/** Item tooltip (≤256 chars): period, used, remaining and top models. */
 export function statusTooltip(s: NanUsageSnapshot): string {
   if (s.missingKey)
     return 'Falta la API key de NaN: abre el panel NaN Usage (Settings → Plugins → NaN Usage) y guárdala en el secret store.'.slice(
@@ -59,11 +59,11 @@ export function statusTooltip(s: NanUsageSnapshot): string {
   return (top ? `${base}. Top: ${top}` : base).slice(0, 256)
 }
 
-/** Estado de alertas persistido entre refreshes; se rearma al bajar del umbral. */
+/** Alert state persisted across refreshes; re-arms when dropping below threshold. */
 export type AlertState = { warned: boolean; critical: boolean }
 
-/** Alertas por límite de modelo alcanzado: dispara solo los que entran en `limit_reached`
- *  respecto al refresh anterior; se rearma cuando un modelo deja de estar alcanzado. */
+/** Per-model limit alerts: fire only models newly entering `limit_reached`
+ *  vs the previous refresh; re-arms when a model stops being reached. */
 export function modelLimitAlerts(
   reachedNow: string[],
   prev: string[],
@@ -72,8 +72,8 @@ export function modelLimitAlerts(
   return { next: [...reachedNow], fired: reachedNow.filter((m) => !prevSet.has(m)) }
 }
 
-/** Tonos disponibles en el frame de Orca (no hay color custom): se usan como paleta.
- *  Top-4 modelos + «otros» = 5 tonos exactos. */
+/** Tones available in the Orca frame (no custom color): used as a palette.
+ *  Top-4 models + «other» = exactly 5 tones. */
 export type UiTone = 'neutral' | 'accent' | 'success' | 'warning' | 'danger'
 const TONE_CYCLE: UiTone[] = ['success', 'warning', 'danger', 'accent']
 
@@ -83,7 +83,7 @@ export type HistoryDay = {
   parts: Array<{ model: string; credits: number }>
 }
 
-/** Ranking global de modelos por créditos en la ventana (para asignar color/tono). */
+/** Global model ranking by credits in the window (to assign color/tone). */
 export function rankModels(history: HistoryDay[], topN = 8): string[] {
   const totals = new Map<string, number>()
   for (const day of history) {
@@ -92,7 +92,7 @@ export function rankModels(history: HistoryDay[], topN = 8): string[] {
   return [...totals.entries()].sort((a, b) => b[1] - a[1]).slice(0, topN).map(([m]) => m)
 }
 
-/** Leyenda: modelos top de toda la ventana con su tono asignado (orden = ranking global). */
+/** Legend: top models of the whole window with assigned tone (order = global ranking). */
 export function legendOf(history: HistoryDay[], topN = 4): Array<{ model: string; tone: UiTone }> {
   const totals = new Map<string, number>()
   for (const day of history) {
@@ -102,7 +102,7 @@ export function legendOf(history: HistoryDay[], topN = 4): Array<{ model: string
   return ranked.slice(0, topN).map(([model], i) => ({ model, tone: TONE_CYCLE[i % TONE_CYCLE.length] }))
 }
 
-/** Segmentos de un día: los modelos de la leyenda con su tono; el resto se agrega en «otros». */
+/** Segments of a day: legend models with their tone; the rest aggregated into «other». */
 export function daySegments(
   parts: Array<{ model: string; credits: number }>,
   legend: Array<{ model: string; tone: UiTone }>,
@@ -119,15 +119,15 @@ export function daySegments(
   return out
 }
 
-/** Sparkline de totales diarios en bloques de octavo (como el pulse del nan-cli oficial). */
+/** Sparkline of daily totals in eighth blocks (like the official nan-cli pulse). */
 export function spark(values: number[]): string {
   const blocks = ' ▁▂▃▄▅▆▇█'
   const peak = Math.max(...values, 1)
   return values.map((v) => blocks[Math.min(8, Math.round((v / peak) * 8))]).join('')
 }
 
-/** Decide qué alertas disparan al pasar de `prev` a `pct` y el nuevo estado.
- *  `pct` null (sin créditos) no dispara ni cambia nada; critical implica warn. */
+/** Decide which alerts fire moving from `prev` to `pct`, and the new state.
+ *  `pct` null (no credits) fires/changes nothing; critical implies warn. */
 export function crossingAlerts(
   pct: number | null,
   prev: AlertState,
