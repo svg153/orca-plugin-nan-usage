@@ -113,10 +113,17 @@ export function mapUsageResponse(data: Record<string, unknown>, fetchedAt: strin
   const rawLimits = Array.isArray(rawCredits.model_limits)
     ? (rawCredits.model_limits as Record<string, unknown>[])
     : []
-  const byDateMap = new Map<string, number>()
+  const byDateMap = new Map<string, Map<string, number>>()
   for (const row of rows) {
     const date = typeof row.date === 'string' ? row.date.slice(0, 10) : ''
-    if (date) byDateMap.set(date, (byDateMap.get(date) ?? 0) + num(row.credits))
+    if (!date) continue
+    const model = typeof row.model === 'string' ? row.model : 'unknown'
+    let perModel = byDateMap.get(date)
+    if (!perModel) {
+      perModel = new Map()
+      byDateMap.set(date, perModel)
+    }
+    perModel.set(model, (perModel.get(model) ?? 0) + num(row.credits))
   }
   const snapshot: NanUsageSnapshot = {
     ok: true,
@@ -153,9 +160,15 @@ export function mapUsageResponse(data: Record<string, unknown>, fetchedAt: strin
     }))
   }
   const history = [...byDateMap.entries()]
-    .map(([date, credits]) => ({ date, credits }))
-    .sort((a, b) => a.date.localeCompare(b.date))
+    .sort((a, b) => a[0].localeCompare(b[0]))
     .slice(-14)
+    .map(([date, perModel]) => ({
+      date,
+      credits: [...perModel.values()].reduce((a, b) => a + b, 0),
+      parts: [...perModel.entries()]
+        .sort((a, b) => b[1] - a[1])
+        .map(([model, credits]) => ({ model, credits })),
+    }))
   if (history.length > 0) snapshot.history = history
   return snapshot
 }

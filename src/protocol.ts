@@ -36,8 +36,12 @@ export interface NanUsageSnapshot {
     limitCredits: number | null
     limitReached: boolean
   }>
-  /** Créditos por día de la ventana, ascendente (últimos días). */
-  history?: Array<{ date: string; credits: number }>
+  /** Créditos por día de la ventana (últimos días), ascendente, con el desglose por modelo. */
+  history?: Array<{
+    date: string
+    credits: number
+    parts: Array<{ model: string; credits: number }>
+  }>
   /** True cuando no hay API key en ningún origen: la barra avisa y el panel guía. */
   missingKey?: boolean
 }
