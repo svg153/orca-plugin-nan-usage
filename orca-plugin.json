@@ -3,7 +3,7 @@
   "manifestVersion": 2,
   "id": "nan-usage",
   "name": "NaN Usage",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "Créditos y consumo de NaN Builders en la barra de estado de Orca, con panel de detalle por modelo, alertas de umbral y límites por modelo.",
   "author": {
     "name": "svg153",
@@ -25,9 +25,9 @@
       "theme": "light"
     },
     {
-      "path": "media/screenshot-days.png",
-      "alt": "Pestaña Días: columnas apiladas por día con un color real por modelo y leyenda.",
-      "caption": "Días: columnas apiladas con color por modelo",
+      "path": "media/screenshot-modelos.png",
+      "alt": "Pestaña Modelos: recomendador por caso de uso y catálogo inteligente con coste, casos, capacidades y gasto del mes.",
+      "caption": "Modelos: recomendador + catálogo inteligente",
       "theme": "light"
     }
   ],

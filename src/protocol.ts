@@ -28,6 +28,9 @@ export interface NanUsageSnapshot {
     totalTokens: number
     apiRequests: number
     credits: number
+    promptTokens: number
+    completionTokens: number
+    cachedTokens: number
   }>
   /** Per-model credit limits as reported by `/v1/usage` (`credits.model_limits`). */
   modelLimits?: Array<{
@@ -44,6 +47,41 @@ export interface NanUsageSnapshot {
   }>
   /** True cuando no hay API key en ningún origen: la barra avisa y el panel guía. */
   missingKey?: boolean
+  /** Tokens all-time (data.all_time) para la KPI card TOTAL. */
+  allTimeTokens?: number
+}
+
+/** Fila de inteligencia de modelo: intel curada + capacidades + usage real. */
+export interface IntelRow {
+  id: string
+  name: string
+  useCases: string[]
+  tier: number
+  inputCr: number | null
+  cachedCr: number | null
+  outputCr: number | null
+  zdr: boolean
+  ext: boolean
+  free: boolean
+  blurb: string
+  effectiveCr: number | null
+  blendCr: number | null
+  usedCredits: number
+  totalTokens: number
+  contextWindow: number | null
+  vision: boolean
+  reasoning: boolean
+  tools: boolean
+}
+
+/** Ventanas 24h/30d + serie diaria×modelo de 30d para KPIs y multi-línea. */
+export interface WindowsPayload {
+  ok: boolean
+  error?: string
+  h24?: { totalTokens: number; credits: number; apiRequests: number; cachedTokens: number; promptTokens: number; completionTokens: number }
+  d30?: { totalTokens: number; credits: number; apiRequests: number; cachedTokens: number; promptTokens: number; completionTokens: number }
+  /** serie 30d: date → model → tokens (para multi-línea). */
+  series?: Array<{ date: string; parts: Array<{ model: string; tokens: number }> }>
 }
 
 declare module 'orca' {
@@ -56,6 +94,10 @@ declare module 'orca' {
     'key.set': { input: { value: string }; output: { ok: boolean; source: string; error?: string } }
     /** De dónde obtiene el worker la API key ahora mismo. */
     'key.status': { output: { source: string } }
+    /** Inteligencia de modelos: intel curada + capacidades /v1/models + usage real. */
+    'models.intel': { output: { rows: IntelRow[] } }
+    /** Ventanas 24h/30d + serie 30d (KPIs y multi-línea). */
+    'usage.windows': { output: WindowsPayload }
   }
   interface PluginPanelEvents {
     /** Posted to every open panel whenever the snapshot changes. */

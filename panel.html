@@ -5,107 +5,91 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>NaN Usage</title>
     <style>
-      /* Tokens de Orca (--orca-*) con fallback para verse bien fuera del host. */
       :root {
         --bg: var(--orca-background, #0d0d10);
         --fg: var(--orca-foreground, #e8e8ec);
-        --card: var(--orca-card, #16161c);
+        --card: var(--orca-card, #141419);
         --muted: var(--orca-muted-foreground, #8f8f9a);
-        --line: var(--orca-border, #2a2a33);
+        --line: var(--orca-border, #26262e);
         --accent: var(--orca-primary, #8b5cf6);
-        --accent-fg: var(--orca-primary-foreground, #ffffff);
+        --accent-fg: var(--orca-primary-foreground, #fff);
         --danger: var(--orca-destructive, #ef4444);
-        --radius: var(--orca-radius, 8px);
+        --radius: var(--orca-radius, 10px);
         --font: var(--orca-font-sans, system-ui, -apple-system, 'Segoe UI', sans-serif);
         --mono: var(--orca-font-mono, ui-monospace, 'SF Mono', Menlo, monospace);
         --ok: #22c55e;
         --warn: #f59e0b;
+        --cyan: #06b6d4;
+        --magenta: #d946ef;
       }
       * { box-sizing: border-box; }
-      html, body { height: 100%; }
       body {
-        margin: 0;
-        padding: 12px 12px 18px;
-        font: 12.5px/1.5 var(--font);
-        color: var(--fg);
-        background: var(--bg);
+        margin: 0; padding: 12px 12px 18px;
+        font: 12.5px/1.5 var(--font); color: var(--fg); background: var(--bg);
         -webkit-font-smoothing: antialiased;
       }
-      .mono { font-family: var(--mono); font-size: 11.5px; }
+      .mono { font-family: var(--mono); font-size: 11px; }
       .muted { color: var(--muted); }
       .xs { font-size: 10.5px; }
+      .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px; margin-bottom: 12px; }
+      .card h2 { margin: 0 0 10px; font-size: 10px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .09em; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 
       header { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
       header img { width: 22px; height: 22px; border-radius: 5px; image-rendering: pixelated; }
-      header h1 { font-size: 14px; font-weight: 650; margin: 0; letter-spacing: -0.01em; }
+      header h1 { font-size: 14px; font-weight: 650; margin: 0; }
       header .grow { flex: 1; }
       .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); }
-      .dot.ok { background: var(--ok); }
-      .dot.err { background: var(--danger); }
-      button {
-        font: inherit; color: var(--fg); background: var(--card);
-        border: 1px solid var(--line); border-radius: 6px;
-        padding: 4px 10px; cursor: pointer;
-      }
+      .dot.ok { background: var(--ok); } .dot.err { background: var(--danger); }
+      button { font: inherit; color: var(--fg); background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 4px 10px; cursor: pointer; }
       button:hover { border-color: var(--accent); }
       button:disabled { opacity: .5; cursor: default; }
       button.primary { background: var(--accent); color: var(--accent-fg); border-color: transparent; }
+      select { font: inherit; color: var(--fg); background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 3px 6px; }
 
-      .banner {
-        display: none; margin-bottom: 10px; padding: 7px 10px;
-        border: 1px solid var(--danger); border-radius: var(--radius);
-        color: var(--danger); font-size: 11.5px;
-      }
+      .banner { display: none; margin-bottom: 10px; padding: 7px 10px; border: 1px solid var(--danger); border-radius: var(--radius); color: var(--danger); font-size: 11.5px; }
       .banner.show { display: block; }
-      .callout {
-        margin-bottom: 10px; padding: 8px 10px; border-radius: var(--radius);
-        border: 1px solid var(--warn); color: var(--fg); font-size: 11.5px;
-        background: color-mix(in srgb, var(--warn) 12%, transparent);
-      }
+      .callout { margin-bottom: 10px; padding: 8px 10px; border-radius: var(--radius); border: 1px solid var(--warn); font-size: 11.5px; background: color-mix(in srgb, var(--warn) 12%, transparent); }
       .callout b { color: var(--warn); }
 
-      /* Tabs */
-      .tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--line); margin-bottom: 12px; }
-      .tabs button {
-        background: none; border: none; border-bottom: 2px solid transparent;
-        border-radius: 0; padding: 6px 10px; color: var(--muted); font-weight: 550;
-      }
+      .tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--line); margin-bottom: 12px; flex-wrap: wrap; }
+      .tabs button { background: none; border: none; border-bottom: 2px solid transparent; border-radius: 0; padding: 6px 9px; color: var(--muted); font-weight: 550; }
       .tabs button[aria-selected='true'] { color: var(--fg); border-bottom-color: var(--accent); }
       [role='tabpanel'][hidden] { display: none; }
 
-      /* Resumen: donut + cifras */
-      .sum { display: grid; grid-template-columns: 116px 1fr; gap: 12px; align-items: center; }
-      .donut { position: relative; width: 116px; height: 116px; }
-      .donut svg { transform: rotate(-90deg); }
-      .donut .center {
-        position: absolute; inset: 0; display: grid; place-content: center; text-align: center;
-      }
-      .donut .pct { font-size: 22px; font-weight: 700; letter-spacing: -0.02em; }
-      .donut .lbl { font-size: 9.5px; color: var(--muted); text-transform: uppercase; letter-spacing: .07em; }
-      .kv { display: grid; gap: 3px; }
-      .kv .row { display: flex; justify-content: space-between; gap: 8px; }
-      .kv .row b { font-weight: 600; }
-      .area-wrap { margin-top: 12px; }
-      .area-wrap svg { width: 100%; height: 56px; display: block; }
-      .area-head { display: flex; justify-content: space-between; margin-bottom: 4px; }
-      .proj { margin-top: 12px; display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
-      .proj .cell { border: 1px solid var(--line); border-radius: var(--radius); padding: 6px 8px; background: var(--card); }
-      .proj .cell .v { font-size: 14px; font-weight: 650; letter-spacing: -0.01em; }
-      .proj .cell .k { font-size: 9.5px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
-      .proj .cell.hot .v { color: var(--danger); }
-      .proj .cell.warm .v { color: var(--warn); }
-      .toolbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
-      .ranges { display: flex; gap: 2px; }
-      .ranges button { padding: 3px 8px; font-size: 10.5px; color: var(--muted); }
-      .ranges button[aria-pressed='true'] { color: var(--fg); border-color: var(--accent); }
-      .legend .item { cursor: pointer; border-radius: 4px; padding: 1px 4px; }
-      .legend .item[aria-pressed='true'] { background: var(--card); outline: 1px solid var(--accent); }
-      .legend .item.dim { opacity: .4; }
+      /* KPI cards */
+      .kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 12px; }
+      .kpi { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 12px; }
+      .kpi .k { font-size: 9.5px; color: var(--muted); text-transform: uppercase; letter-spacing: .08em; }
+      .kpi .v { font-size: 20px; font-weight: 700; letter-spacing: -0.02em; margin-top: 2px; }
+      .kpi .u { font-size: 10px; color: var(--muted); font-weight: 400; }
 
-      /* Días: columnas apiladas */
-      .legend { display: flex; flex-wrap: wrap; gap: 6px 10px; margin-bottom: 10px; }
-      .legend .item { display: flex; align-items: center; gap: 5px; font-size: 10.5px; }
-      .swatch { width: 9px; height: 9px; border-radius: 2px; flex: none; }
+      /* breakdown */
+      .bd { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+      .bd .cell .k { font-size: 9.5px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; display: flex; align-items: center; gap: 5px; }
+      .bd .cell .v { font-size: 16px; font-weight: 650; margin-top: 2px; }
+      .bd .cell .s { font-size: 10px; color: var(--muted); }
+      .bar { height: 5px; border-radius: 3px; background: var(--line); overflow: hidden; margin-top: 6px; display: flex; }
+      .bar i { display: block; height: 100%; }
+      .swatch { width: 8px; height: 8px; border-radius: 2px; flex: none; display: inline-block; }
+
+      /* credits by model */
+      .credits { display: grid; grid-template-columns: 120px 1fr; gap: 14px; align-items: center; }
+      .donut { position: relative; width: 120px; height: 120px; }
+      .donut svg { transform: rotate(-90deg); }
+      .donut .center { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; }
+      .donut .pct { font-size: 20px; font-weight: 700; }
+      .donut .lbl { font-size: 9px; color: var(--muted); text-transform: uppercase; letter-spacing: .07em; }
+      .mrow { display: flex; align-items: center; gap: 7px; padding: 4px 0; border-bottom: 1px solid var(--line); }
+      .mrow:last-child { border-bottom: none; }
+      .mrow .nm { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; }
+      .mrow .nm span.t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .mrow .val { font-family: var(--mono); font-size: 11px; }
+      .badge { font-size: 8.5px; font-weight: 600; letter-spacing: .04em; padding: 1px 5px; border-radius: 4px; border: 1px solid; }
+      .badge.zdr { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 50%, transparent); }
+      .badge.ext { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 50%, transparent); }
+      .badge.free { color: var(--cyan); border-color: color-mix(in srgb, var(--cyan) 50%, transparent); }
+
+      /* charts */
       .chart { display: flex; align-items: flex-end; gap: 3px; height: 132px; }
       .colwrap { flex: 1; display: flex; flex-direction: column; justify-content: flex-end; height: 100%; min-width: 0; }
       .col { display: flex; flex-direction: column-reverse; border-radius: 3px 3px 0 0; overflow: hidden; }
@@ -113,35 +97,37 @@
       .seg:hover, .seg:focus-visible { filter: brightness(1.25); outline: none; }
       .xlabels { display: flex; gap: 3px; margin-top: 4px; }
       .xlabels span { flex: 1; text-align: center; font-size: 9px; color: var(--muted); min-width: 0; }
-      #tip {
-        position: fixed; z-index: 9; pointer-events: none; display: none;
-        background: var(--card); border: 1px solid var(--line); border-radius: 6px;
-        padding: 6px 8px; font-size: 10.5px; max-width: 220px;
-        box-shadow: 0 4px 14px rgb(0 0 0 / .35);
-      }
+      .legend { display: flex; flex-wrap: wrap; gap: 5px 9px; margin-bottom: 10px; }
+      .legend .item { display: flex; align-items: center; gap: 5px; font-size: 10.5px; cursor: pointer; border-radius: 4px; padding: 1px 4px; background: none; border: none; color: var(--fg); }
+      .legend .item[aria-pressed='true'] { background: var(--card); outline: 1px solid var(--accent); }
+      .legend .item.dim { opacity: .4; }
+      .toolbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; flex-wrap: wrap; }
+      .ranges { display: flex; gap: 2px; }
+      .ranges button { padding: 3px 8px; font-size: 10.5px; color: var(--muted); }
+      .ranges button[aria-pressed='true'] { color: var(--fg); border-color: var(--accent); }
+      #tip { position: fixed; z-index: 9; pointer-events: none; display: none; background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; font-size: 10.5px; max-width: 230px; box-shadow: 0 4px 14px rgb(0 0 0 / .35); }
       #tip .t { font-weight: 600; margin-bottom: 3px; }
       #tip .r { display: flex; align-items: center; gap: 5px; }
+      .multiline { width: 100%; height: 150px; display: block; }
 
-      /* Modelos */
+      /* tables */
       table { width: 100%; border-collapse: collapse; font-size: 11.5px; }
-      th { text-align: left; color: var(--muted); font-weight: 550; font-size: 10px;
-           text-transform: uppercase; letter-spacing: .06em; padding: 4px 6px; border-bottom: 1px solid var(--line); }
+      th { text-align: left; color: var(--muted); font-weight: 550; font-size: 9.5px; text-transform: uppercase; letter-spacing: .06em; padding: 4px 6px; border-bottom: 1px solid var(--line); cursor: pointer; }
+      th.num, td.num { text-align: right; font-family: var(--mono); font-size: 10.5px; }
       td { padding: 5px 6px; border-bottom: 1px solid var(--line); vertical-align: middle; }
-      td.num, th.num { text-align: right; font-family: var(--mono); font-size: 11px; }
-      .mname { display: flex; align-items: center; gap: 6px; min-width: 0; }
-      .mname span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-      .share { height: 4px; border-radius: 2px; background: var(--line); overflow: hidden; margin-top: 3px; }
-      .share i { display: block; height: 100%; }
-      h2.sec { font-size: 10px; font-weight: 600; color: var(--muted); text-transform: uppercase;
-               letter-spacing: .08em; margin: 14px 0 6px; }
-
-      /* Clave */
-      .keybox { display: grid; gap: 8px; }
-      input[type='password'] {
-        font: inherit; font-family: var(--mono); color: var(--fg); background: var(--card);
-        border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; width: 100%;
-      }
-      input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+      .chips { display: flex; flex-wrap: wrap; gap: 3px; }
+      .chip { font-size: 8.5px; padding: 1px 5px; border-radius: 4px; background: var(--line); color: var(--muted); }
+      .proj { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+      .proj .cell { border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; }
+      .proj .v { font-size: 14px; font-weight: 650; }
+      .proj .k { font-size: 9px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+      .proj .hot .v { color: var(--danger); } .proj .warm .v { color: var(--warn); }
+      .reco { display: grid; gap: 6px; margin-bottom: 10px; }
+      .reco .pick { display: flex; gap: 8px; align-items: flex-start; border: 1px solid var(--line); border-radius: 8px; padding: 7px 9px; }
+      .reco .pick .rank { font-weight: 700; color: var(--accent); }
+      .reco .pick .why { font-size: 10.5px; color: var(--muted); }
+      input[type='password'] { font: inherit; font-family: var(--mono); color: var(--fg); background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; width: 100%; }
+      input:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
       .err { color: var(--danger); font-size: 11px; }
       footer { margin-top: 14px; color: var(--muted); font-size: 10px; }
       .empty { color: var(--muted); padding: 8px 0; }
@@ -152,107 +138,126 @@
       <img src="media/icon.png" alt="Isotipo de NaN Builders" />
       <h1>NaN Usage</h1>
       <span class="grow"></span>
-      <span id="dot" class="dot" title="estado del último refresh"></span>
-      <button id="refresh" title="Forzar refresh de /v1/usage">Actualizar</button>
+      <span id="dot" class="dot"></span>
+      <button id="refresh">Actualizar</button>
     </header>
 
     <div id="banner" class="banner" role="alert"></div>
-    <div id="keycallout" class="callout" hidden>
-      <b>Falta la API key.</b> Pégala en la pestaña Clave y pulsa «Guardar clave»: se guarda cifrada
-      en el secret store de Orca (keyring del SO).
-    </div>
+    <div id="keycallout" class="callout" hidden><b>Falta la API key.</b> Pégala en la pestaña Clave y pulsa «Guardar clave».</div>
 
-    <div class="tabs" role="tablist" aria-label="Vistas de NaN Usage">
+    <div class="tabs" role="tablist" aria-label="Vistas">
       <button role="tab" id="tab-resumen" aria-controls="pan-resumen" aria-selected="true">Resumen</button>
       <button role="tab" id="tab-dias" aria-controls="pan-dias" aria-selected="false">Días</button>
+      <button role="tab" id="tab-tendencia" aria-controls="pan-tendencia" aria-selected="false">Tendencia</button>
       <button role="tab" id="tab-modelos" aria-controls="pan-modelos" aria-selected="false">Modelos</button>
+      <button role="tab" id="tab-coste" aria-controls="pan-coste" aria-selected="false">Coste</button>
       <button role="tab" id="tab-clave" aria-controls="pan-clave" aria-selected="false">Clave</button>
     </div>
 
     <section role="tabpanel" id="pan-resumen" aria-labelledby="tab-resumen">
-      <div class="sum">
-        <div class="donut">
-          <svg viewBox="0 0 116 116" width="116" height="116" aria-hidden="true">
-            <defs>
-              <linearGradient id="grad" x1="0" y1="0" x2="1" y2="1">
-                <stop offset="0" stop-color="#06b6d4" />
-                <stop offset="1" stop-color="#d946ef" />
-              </linearGradient>
-            </defs>
-            <circle cx="58" cy="58" r="48" fill="none" stroke="var(--line)" stroke-width="10" />
-            <circle id="arc" cx="58" cy="58" r="48" fill="none" stroke="url(#grad)"
-                    stroke-width="10" stroke-linecap="round" stroke-dasharray="0 999" />
-          </svg>
-          <div class="center">
-            <div class="pct" id="pct">—</div>
-            <div class="lbl">créditos</div>
+      <div class="kpis">
+        <div class="kpi"><div class="k">Total</div><div class="v" id="kpi-total">—</div></div>
+        <div class="kpi"><div class="k">30 días</div><div class="v" id="kpi-30d">—</div></div>
+        <div class="kpi"><div class="k">24 horas</div><div class="v" id="kpi-24h">—</div></div>
+      </div>
+      <div class="card">
+        <h2>Usage breakdown <span class="xs muted" id="bd-range"></span></h2>
+        <div class="bd" id="breakdown"></div>
+        <div class="bar" id="bd-bar"></div>
+      </div>
+      <div class="card">
+        <h2>Créditos del periodo <span class="xs muted" id="cr-renew"></span></h2>
+        <div class="credits">
+          <div class="donut">
+            <svg viewBox="0 0 120 120" width="120" height="120" aria-hidden="true">
+              <defs><linearGradient id="grad" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#06b6d4"/><stop offset="1" stop-color="#d946ef"/></linearGradient></defs>
+              <circle cx="60" cy="60" r="50" fill="none" stroke="var(--line)" stroke-width="10"/>
+              <circle id="arc" cx="60" cy="60" r="50" fill="none" stroke="url(#grad)" stroke-width="10" stroke-linecap="round" stroke-dasharray="0 999"/>
+            </svg>
+            <div class="center"><div class="pct" id="pct">—</div><div class="lbl">usado</div></div>
           </div>
+          <div id="cr-models"></div>
         </div>
-        <div class="kv" id="kv"><div class="empty">Cargando…</div></div>
+        <div class="xs muted" id="cr-foot" style="margin-top:8px"></div>
       </div>
-      <div class="area-wrap">
-        <div class="area-head xs muted">
-          <span>Ritmo diario (créditos/día)</span><span id="area-range"></span>
-        </div>
-        <svg id="area" viewBox="0 0 300 56" preserveAspectRatio="none" aria-hidden="true">
-          <defs>
-            <linearGradient id="areagrad" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0" stop-color="#8b5cf6" stop-opacity=".45" />
-              <stop offset="1" stop-color="#8b5cf6" stop-opacity="0" />
-            </linearGradient>
-          </defs>
-          <path id="area-fill" fill="url(#areagrad)" d="" />
-          <path id="area-line" fill="none" stroke="#8b5cf6" stroke-width="1.6" d="" />
-        </svg>
-      </div>
-      <div class="proj" id="proj"></div>
+      <div class="card"><h2>Proyección</h2><div class="proj" id="proj"></div></div>
     </section>
 
     <section role="tabpanel" id="pan-dias" aria-labelledby="tab-dias" hidden>
       <div class="toolbar">
-        <div class="ranges" id="ranges" role="group" aria-label="Rango de días">
+        <div class="ranges" id="ranges" role="group" aria-label="Rango">
           <button data-range="7" aria-pressed="false">7 d</button>
           <button data-range="14" aria-pressed="true">14 d</button>
           <button data-range="0" aria-pressed="false">Mes</button>
         </div>
-        <button id="export" title="Exportar el desglose día×modelo a CSV">Exportar CSV</button>
+        <button id="export">Exportar CSV</button>
       </div>
       <div class="legend" id="legend"></div>
       <div class="chart" id="chart"></div>
       <div class="xlabels" id="xlabels"></div>
-      <p class="xs muted" style="margin:8px 0 0">
-        Altura = créditos del día; cada color = un modelo (pasa el cursor para el desglose).
-      </p>
+      <p class="xs muted" style="margin:8px 0 0">Altura = créditos del día; color = modelo. Clic en la leyenda para aislar.</p>
+    </section>
+
+    <section role="tabpanel" id="pan-tendencia" aria-labelledby="tab-tendencia" hidden>
+      <div class="card">
+        <h2>Model usage (tokens/día) <span class="xs muted">30 d</span></h2>
+        <div class="legend" id="ml-legend"></div>
+        <svg class="multiline" id="ml" viewBox="0 0 300 150" preserveAspectRatio="none" aria-hidden="true"></svg>
+        <div class="xlabels" id="ml-x"></div>
+      </div>
     </section>
 
     <section role="tabpanel" id="pan-modelos" aria-labelledby="tab-modelos" hidden>
-      <table>
-        <thead>
-          <tr><th>Modelo</th><th class="num">Créditos</th><th class="num">Tokens</th><th class="num">Req</th></tr>
-        </thead>
-        <tbody id="models"></tbody>
-      </table>
-      <h2 class="sec">Límites por modelo (API)</h2>
-      <div id="limits" class="xs muted"></div>
+      <div class="card">
+        <h2>Recomendador</h2>
+        <div class="toolbar">
+          <label class="xs muted" for="reco-case">¿Para qué caso?</label>
+          <select id="reco-case"></select>
+        </div>
+        <div class="reco" id="reco"></div>
+      </div>
+      <div class="card">
+        <h2>Catálogo inteligente</h2>
+        <div class="toolbar">
+          <select id="filter-case" aria-label="Filtrar por caso de uso"></select>
+          <select id="sort-by" aria-label="Ordenar">
+            <option value="cost">Menor coste</option>
+            <option value="quality">Mejor calidad</option>
+            <option value="usage">Más gasto este mes</option>
+          </select>
+        </div>
+        <table>
+          <thead><tr><th>Modelo</th><th>Cap</th><th class="num">cr/1M</th><th class="num">Gasto mes</th><th class="num">Ctx</th></tr></thead>
+          <tbody id="intel"></tbody>
+        </table>
+        <p class="xs muted" style="margin:8px 0 0">cr/1M = coste efectivo observado (usage real); «blend» = rates publicados. ZDR/EXT/free según nan.builders/model-guide.</p>
+      </div>
+    </section>
+
+    <section role="tabpanel" id="pan-coste" aria-labelledby="tab-coste" hidden>
+      <div class="card">
+        <h2>Cost comparison <span class="xs muted">estimado a precios de lista</span></h2>
+        <table>
+          <thead><tr><th>Provider / modelo</th><th class="num">24 h</th><th class="num">30 d</th><th class="num">Mes</th></tr></thead>
+          <tbody id="cost"></tbody>
+        </table>
+        <p class="xs muted" style="margin:8px 0 0">Estimación de tu uso (input/output tokens) a precios de lista de otros vendors (models.dev), sin descuentos de cache. NaN descuenta de tu pool de créditos a sus propias rates.</p>
+      </div>
     </section>
 
     <section role="tabpanel" id="pan-clave" aria-labelledby="tab-clave" hidden>
-      <div class="keybox">
-        <div class="xs muted">Fuente actual: <span id="keysrc">…</span></div>
-        <input id="keyinput" type="password" placeholder="nan-…" autocomplete="off"
-               aria-label="API key de NaN" />
-        <div><button id="keysave" class="primary">Guardar clave</button></div>
+      <div class="card">
+        <h2>API key</h2>
+        <div class="xs muted" style="margin-bottom:6px">Fuente actual: <span id="keysrc">…</span></div>
+        <input id="keyinput" type="password" placeholder="nan-…" autocomplete="off" aria-label="API key de NaN" />
+        <div style="margin-top:8px"><button id="keysave" class="primary">Guardar clave</button></div>
         <div id="keyerr" class="err" hidden></div>
-        <div class="xs muted">
-          Se guarda cifrada en el secret store de Orca y tiene preferencia sobre la variable de
-          entorno NAN_API_KEY y el providers.json de Copilot CLI.
-        </div>
+        <div class="xs muted" style="margin-top:8px">Cifrada en el secret store de Orca; preferencia sobre NAN_API_KEY y providers.json.</div>
       </div>
     </section>
 
     <div id="tip"></div>
-    <footer>Fuente: GET /v1/usage · refresh, umbrales y base URL en Settings → Plugins → NaN Usage.</footer>
-
+    <footer>Fuente: GET /v1/usage + /v1/models · rates y casos: nan.builders/model-guide · refresh/umbrales en Settings → NaN Usage.</footer>
     <script type="module" src="src/ui.ts"></script>
   </body>
 </html>
