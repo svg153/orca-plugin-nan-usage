@@ -1,6 +1,6 @@
 {
   "name": "orca-plugin-nan-usage",
-  "version": "0.11.0",
+  "version": "0.12.0",
   "private": true,
   "description": "Unofficial community plugin: NaN Builders credits, usage and model intelligence inside Orca",
   "license": "MIT",
