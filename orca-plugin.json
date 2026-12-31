@@ -3,7 +3,7 @@
   "manifestVersion": 2,
   "id": "nan-usage",
   "name": "NaN Usage",
-  "version": "0.11.0",
+  "version": "0.12.0",
   "description": "Unofficial community plugin: créditos y consumo de NaN Builders en la barra de estado de Orca, con panel de inteligencia de modelos, alertas y subagentes por casuística. Not affiliated with or endorsed by NaN Builders / Helmcode.",
   "author": {
     "name": "svg153",
@@ -32,7 +32,7 @@
     }
   ],
   "engines": {
-    "orca": ">=1.4.274"
+    "orca": ">=1.4.276"
   },
   "execution": "trusted-worker",
   "pluginApi": 1,
@@ -116,6 +116,18 @@
         "type": "string",
         "default": "https://api.nan.builders/v1",
         "maxLength": 200
+      }
+    ],
+    "mcpServers": [
+      {
+        "name": "nan-usage",
+        "command": "node",
+        "args": [
+          "./mcp/server.mjs"
+        ],
+        "env": {
+          "NAN_MCP_BASE": "https://api.nan.builders/v1"
+        }
       }
     ]
   },

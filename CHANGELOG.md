@@ -6,6 +6,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.12.0]
+
+### Added
+- **MCP server** (`mcp/server.mjs`, zero deps, stdio JSON-RPC) contributed via
+  `contributes.mcpServers`: tools `nan_credits` (period snapshot + top models) and
+  `nan_recommend` (use-case model picks, free-first). Key resolved at runtime from
+  `NAN_API_KEY` or Copilot's providers.json — never in the public manifest.
+- `mcp/server.test.mjs` (5 node:test cases) and engines bump to Orca `>=1.4.276`.
+
 ## [0.11.0] - 2026-12-29
 
 ### Security

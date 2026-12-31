@@ -83,6 +83,20 @@ Every NaN model costs differently and suits different tasks. The plugin makes th
 - New models appearing in your usage enter as provisional rows so they never vanish from the
   ranking; catalogue them in [`src/model-intel.ts`](src/model-intel.ts).
 
+## MCP server (v0.12)
+
+The plugin contributes a stdio MCP server to Orca (`Settings → MCP servers → From plugins`),
+so any agent Orca launches gets two tools while the plugin is enabled on that host:
+
+| Tool | What it answers |
+|---|---|
+| `nan_credits` | Credit snapshot for the current period: allowance, used, remaining, frozen flag, top-5 models by credits. |
+| `nan_recommend` | Top models for a use case (`code`, `agents`, `planner`, `reasoning`, `cheap`, `vision`, `docs`, `everyday`), free models first. |
+
+The API key is **never** in the manifest (it is public): the server reads `NAN_API_KEY` from its
+environment or falls back to Copilot CLI's `~/.copilot/providers.json`, same order as the worker.
+Enable/disable it per agent and workspace in Orca's MCP settings.
+
 ## Settings
 
 `Settings → Plugins → NaN Usage`:
