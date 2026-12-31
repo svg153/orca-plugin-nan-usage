@@ -10,10 +10,12 @@ maintainer privately. Do not file public issues for exploitable bugs.
 - The NaN API key is stored **encrypted** in Orca's plugin secret store (`secrets:own`, OS keyring),
   or read at runtime from `NAN_API_KEY` / Copilot CLI `providers.json`. It is never written to code,
   logs, plugin storage, snapshots or screenshots.
-- The panel frame has **no network access** (CSP); only the worker calls the NaN API and cached
-  public intelligence sources.
-- `settings.baseUrl` is validated (`sanitizeBaseUrl`): https only (or localhost for dev), so a
-  malicious setting cannot exfiltrate the Bearer key to another origin.
+- The panel frame has **no network access** (CSP); only the worker calls the configured API
+  endpoint and cached public intelligence sources.
+- The key is sent as a Bearer token to whichever endpoint `settings.baseUrl` configures (default
+  `https://api.nan.builders/v1`). `sanitizeBaseUrl` only checks the scheme: https, or http on localhost
+  for dev; anything else falls back to the default. The host is not restricted, so a custom https
+  endpoint receives the key: only configure one you trust.
 
 ## Command-injection allowlists (directory review #11)
 

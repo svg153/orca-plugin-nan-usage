@@ -11,7 +11,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Orca](https://img.shields.io/badge/Orca-%E2%89%A51.4.274-8b5cf6)](https://orca.dev)
 [![Release](https://img.shields.io/github/v/release/svg153/orca-plugin-nan-usage)](https://github.com/svg153/orca-plugin-nan-usage/releases)
-[![Tests](https://img.shields.io/badge/tests-32%2F32-22c55e)](#development)
+[![Tests](https://img.shields.io/badge/tests-34%2F34-22c55e)](#development)
 [![CI](https://github.com/svg153/orca-plugin-nan-usage/actions/workflows/ci.yml/badge.svg)](https://github.com/svg153/orca-plugin-nan-usage/actions/workflows/ci.yml)
 
 [Demo](#demo) · [Features](#features) · [Install](#install) · [Model intelligence](#model-intelligence) · [Privacy](#privacy--security) · [Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md) · [Roadmap](#roadmap)
@@ -92,15 +92,17 @@ Every NaN model costs differently and suits different tasks. The plugin makes th
 | `refreshMinutes` | 5 | Poll interval for `/v1/usage` (1–60) |
 | `warnPercent` | 70 | % that triggers the warning |
 | `criticalPercent` | 90 | % that triggers the critical alert |
-| `baseUrl` | `https://api.nan.builders/v1` | Endpoint (validated: https only, or localhost in dev) |
+| `baseUrl` | `https://api.nan.builders/v1` | Endpoint that receives your API key (any https host, or http on localhost in dev) |
 
 ## Privacy & security
 
-- **The API key never leaves your machine**: encrypted in Orca's secret store (`secrets:own`, OS
-  keyring) or read from your env / `providers.json`. It never goes into code, logs, storage or snapshots.
+- **The API key is only sent to the configured `baseUrl`**, as a Bearer token. Locally it is encrypted
+  in Orca's secret store (`secrets:own`, OS keyring) or read from your env / `providers.json`. It never
+  goes into code, logs, storage or snapshots.
 - **No telemetry, no analytics, no network from the panel** (frame CSP). The worker only talks to
-  the NaN API and, for intelligence, to cached public sources.
-- `baseUrl` is validated so a malicious value cannot exfiltrate the Bearer key to another origin.
+  the configured API endpoint and, for intelligence, to cached public sources.
+- Only the scheme of `baseUrl` is checked (https, or http on localhost). Any https host is accepted and
+  receives your API key, so only configure an endpoint you trust.
 - `modelId` is validated against a strict allowlist and `agent` against an allowlist before any
   command injection (see [SECURITY.md](SECURITY.md)).
 - The `trusted-worker` profile runs Node with your user access: install only if you trust this repo
@@ -115,7 +117,7 @@ npm run lint               # eslint (flat config)
 npm run test:ci            # host-independent suites in CI (no Orca CLI needed)
 
 orca plugin validate .     # manifest + contributions
-orca plugin test .         # full suite (worker + frame, 32 tests)
+orca plugin test .         # full suite (worker + frame, 34 tests)
 orca plugin dev reload .   # dev reload (new capabilities → new approval fingerprint)
 orca plugin logs local.nan-usage
 orca plugin shot local.nan-usage --panel nan-usage   # visual check (check doesn't render html)

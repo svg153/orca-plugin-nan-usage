@@ -1,5 +1,6 @@
 /// <reference types="node" />
 // Runs src/worker.ts's activate(orca) with the orca object Orca passes, over a mock host.
+import type { JsonValue } from 'orca'
 import { assert, mockHost, mountWorker, test } from 'orca/testing'
 import * as main from './worker'
 import { crossingAlerts, daySegments, legendOf, modelLimitAlerts, spark, statusText, statusTone, statusTooltip } from './format'
@@ -153,8 +154,9 @@ test('mergeUsagePages concatenates rows and keeps last-page totals/credits', () 
   assert.deepEqual(merged.credits, { used: 2 })
 })
 
-test('sanitizeBaseUrl refuses non-https origins (Bearer-key exfiltration guard)', () => {
+test('sanitizeBaseUrl checks the scheme only: https on any host, http on localhost', () => {
   assert.equal(main.sanitizeBaseUrl('https://api.nan.builders/v1/'), 'https://api.nan.builders/v1')
+  assert.equal(main.sanitizeBaseUrl('https://proxy.example/v1/'), 'https://proxy.example/v1')
   assert.equal(main.sanitizeBaseUrl('http://localhost:8080/v1'), 'http://localhost:8080/v1')
   assert.equal(main.sanitizeBaseUrl('http://127.0.0.1:8080/v1'), 'http://127.0.0.1:8080/v1')
   assert.equal(main.sanitizeBaseUrl('http://evil.example/v1'), 'https://api.nan.builders/v1')
@@ -337,4 +339,46 @@ test('usage.refresh fetches, caches and tells open panels', async () => {
     if (originalKey === undefined) delete process.env.NAN_API_KEY
     else process.env.NAN_API_KEY = originalKey
   }
+})
+
+/** Mounts the worker, requests `models.intel` and returns the `/models` URLs it fetched. */
+async function modelsRequests(baseUrl: string, storage: Record<string, JsonValue> = {}) {
+  const originalFetch = globalThis.fetch
+  const urls: string[] = []
+  globalThis.fetch = (async (input: string | URL | Request) => {
+    const url = input instanceof Request ? input.url : String(input)
+    if (url.endsWith('/models')) urls.push(url)
+    return new Response(JSON.stringify({ data: [] }), { status: 200 })
+  }) as typeof fetch
+  try {
+    const host = mockHost({
+      settings: { baseUrl },
+      secrets: { apiKey: 'dummy' },
+      storage: { 'usage.cache': freshSnapshot, ...storage },
+    })
+    const worker = await mountWorker(main, { host })
+    await worker.request('models.intel')
+    const cache = host.data().storage['models.cache'] as JsonValue
+    await worker.deactivate()
+    return { urls, cache }
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+}
+
+test('/models is requested from the configured baseUrl, not the default host', async () => {
+  const { urls } = await modelsRequests('https://proxy.example/v1/')
+  assert.deepEqual(urls, ['https://proxy.example/v1/models'])
+})
+
+test('models.cache is reused only for the baseUrl it came from', async () => {
+  const { cache } = await modelsRequests('https://a.example/v1')
+  const same = await modelsRequests('https://a.example/v1', { 'models.cache': cache })
+  assert.deepEqual(same.urls, [])
+  const changed = await modelsRequests('https://b.example/v1', { 'models.cache': cache })
+  assert.deepEqual(changed.urls, ['https://b.example/v1/models'])
+  // Entries written before the cache recorded its endpoint are not reused.
+  const oldFormat = { at: new Date().toISOString(), map: {} }
+  const legacy = await modelsRequests('https://a.example/v1', { 'models.cache': oldFormat })
+  assert.deepEqual(legacy.urls, ['https://a.example/v1/models'])
 })
