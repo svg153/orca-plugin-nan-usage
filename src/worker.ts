@@ -198,8 +198,8 @@ function isSnapshot(value: unknown): value is NanUsageSnapshot {
   return typeof value === 'object' && value !== null && 'ok' in value && 'fetchedAt' in value
 }
 
-/** URL base por defecto; `settings.baseUrl` se valida (solo https, o localhost en dev).
- *  Evita que un valor de settings malicioso exfiltre la Bearer key a otro origen. */
+/** Checks the scheme of `settings.baseUrl` (https, or http on localhost for dev) and falls back to
+ *  the default. The host is not restricted: the Bearer key is sent to whichever one is configured. */
 export function sanitizeBaseUrl(raw: string | undefined): string {
   const fallback = 'https://api.nan.builders/v1'
   if (!raw) return fallback
@@ -346,18 +346,19 @@ async function checkAlerts(
 /** Normalised capabilities per model (what the rows consume). */
 type ModelCaps = { contextWindow: number | null; vision: boolean; reasoning: boolean; tools: boolean }
 
-/** Capacidades de `/v1/models`, cacheadas 24 h (no cambian a menudo). */
-async function fetchCapabilities(orca: OrcaWorkerApi): Promise<Map<string, ModelCaps>> {
+/** Capabilities from `/models` on the configured endpoint, cached 24 h for that endpoint only. */
+async function fetchCapabilities(orca: OrcaWorkerApi, baseUrl: string): Promise<Map<string, ModelCaps>> {
+  const base = sanitizeBaseUrl(baseUrl)
   const raw = await orca.storage.get('models.cache')
   if (raw && typeof raw === 'object' && 'at' in (raw as object) && 'map' in (raw as object)) {
-    const c = raw as { at: string; map: Record<string, ModelCaps> }
-    if (Date.now() - Date.parse(c.at) < 86_400_000) return new Map(Object.entries(c.map))
+    const c = raw as { at: string; baseUrl?: string; map: Record<string, ModelCaps> }
+    if (c.baseUrl === base && Date.now() - Date.parse(c.at) < 86_400_000) return new Map(Object.entries(c.map))
   }
   const { key } = await resolveKey(orca)
   const map = new Map<string, ModelCaps>()
   if (!key) return map
   try {
-    const res = await fetch(`${sanitizeBaseUrl(DEFAULT_SETTINGS.baseUrl)}/models`, {
+    const res = await fetch(`${base}/models`, {
       headers: { Authorization: `Bearer ${key}` },
       signal: AbortSignal.timeout(15_000),
     })
@@ -381,7 +382,7 @@ async function fetchCapabilities(orca: OrcaWorkerApi): Promise<Map<string, Model
           })
         }
       }
-      await orca.storage.set('models.cache', { at: new Date().toISOString(), map: Object.fromEntries(map) })
+      await orca.storage.set('models.cache', { at: new Date().toISOString(), baseUrl: base, map: Object.fromEntries(map) })
     }
   } catch (err) {
     orca.log(`fetch /v1/models falló: ${err instanceof Error ? err.message : String(err)}`)
@@ -393,7 +394,7 @@ async function fetchCapabilities(orca: OrcaWorkerApi): Promise<Map<string, Model
 async function buildIntel(orca: OrcaWorkerApi): Promise<IntelRow[]> {
   const settings = await readSettings(orca)
   const snap = (await cachedSnapshot(orca, settings.refreshMs)) ?? (await refresh(orca))
-  const caps = await fetchCapabilities(orca)
+  const caps = await fetchCapabilities(orca, settings.baseUrl)
   const usage = new Map((snap.byModel ?? []).map((m) => [m.model, m]))
   const rows: IntelRow[] = []
   const push = (intel: ModelIntel, usedCredits: number, totalTokens: number) => {
